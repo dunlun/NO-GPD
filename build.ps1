@@ -2,7 +2,7 @@ param([string]$Game = 'E:\SteamLibrary\steamapps\common\Nuclear Option')
 $ErrorActionPreference = 'Stop'
 $out = (New-Item -ItemType Directory -Force "$PSScriptRoot\bin").FullName
 $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-& $compiler /nologo "/out:$out\Test.exe" "$PSScriptRoot\Points.cs" "$PSScriptRoot\Test.cs" "$PSScriptRoot\Compatibility.cs"
+& $compiler /nologo "/out:$out\Test.exe" "$PSScriptRoot\Points.cs" "$PSScriptRoot\Test.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs"
 if ($LASTEXITCODE) { throw 'Test build failed' }
 & "$out\Test.exe"
 if ($LASTEXITCODE) { throw 'Tests failed' }
@@ -26,6 +26,12 @@ try {
     $module = $gameAssembly.MainModule
     $missile = $module.GetType('Missile')
     $hud = $module.GetType('CombatHUD')
+    $frame = $module.GetType('TargetCam').Methods | Where-Object Name -eq GetPositionAndSize
+    $detonate = $missile.Methods | Where-Object Name -eq Detonate
+    if (($frame.Parameters.Name -join ',') -ne 'targets,position,size' -or
+        ($detonate.Parameters.Name -join ',') -ne 'normal,hitArmor,hitTerrain') {
+        throw 'Camera or detonation signature changed'
+    }
     $select = $hud.Methods | Where-Object Name -eq TargetSelect
     if ($missile.Methods.FullName -notcontains 'System.Void Missile::LocalStart()' -or
         $missile.Fields.FullName -notcontains 'MissileSeeker Missile::seeker' -or
@@ -45,7 +51,7 @@ try {
 foreach ($name in $profiles.Keys) {
     $folder = (New-Item -ItemType Directory -Force "$out\$name").FullName
     $dll = "$folder\NO-GPD.dll"
-    & $compiler /nologo /noconfig /nostdlib /target:library "/define:$($profiles[$name])" "/out:$dll" @refs "$PSScriptRoot\Points.cs" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Profile.cs" "$PSScriptRoot\Compatibility.cs"
+    & $compiler /nologo /noconfig /nostdlib /target:library "/define:$($profiles[$name])" "/out:$dll" @refs "$PSScriptRoot\Points.cs" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Profile.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs"
     if ($LASTEXITCODE) { throw "Plugin build failed: $name" }
 
     # Verify the compiled plugin without launching Unity or loading either add-on.

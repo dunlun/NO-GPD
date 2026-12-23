@@ -44,6 +44,24 @@ class Test
         Check(list.Count == 0 && list.Remaining == 0);
         Check(Compatibility.IsRevoker("FS-12 Revoker") && !Compatibility.IsRevoker("FS-20"));
         Check(Compatibility.IsPab80("PAB-80LR") && !Compatibility.IsPab80("PAB-125"));
-        Console.WriteLine("Placement, selection order, consumption and compatibility tests passed");
+        var watch = new ImpactWatch<object, int>();
+        object first = new object(), second = new object();
+        watch.Add(first, 4, 420, 0);
+        watch.Add(second, 1, 120, 1);
+        Check(watch.End(new object(), 2) == null);
+        Check(watch.End(second, 3).Point == 120);
+        Check(watch.End(second, 4) == null && watch.First.Number == 4);
+        Check(watch.End(first, 5).Point == 420);
+        watch.Expire(9, m => true);
+        Check(watch.First.Number == 4);
+        watch.Expire(10, m => false);
+        Check(watch.First == null);
+        watch.Add(first, 1, 10, 11);
+        watch.Expire(12, m => true);
+        Check(watch.First == null);
+        watch.Add(second, 2, 20, 12);
+        watch.Expire(313, m => false);
+        Check(watch.First == null);
+        Console.WriteLine("Marker, selection, assignment, observation and compatibility tests passed");
     }
 }

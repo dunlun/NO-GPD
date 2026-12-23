@@ -1,4 +1,4 @@
-# NO-GPD 0.2.2
+# NO-GPD 0.3.0
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player FS-12 point delivery for PAB-80LR. Multiplayer
@@ -33,17 +33,31 @@ active marker and `Ctrl+Backspace` clears all markers. F7 is unused.
 Changing aircraft clears the list. Key presses also reach the game and other
 mods; rebind conflicts in `BepInEx/config/local.no.gpd.cfg`.
 
+## Target camera and impact checks
+
+The aircraft target camera follows the next selected point. When the selection
+queue empties, it watches the oldest outstanding assignment, including five
+seconds after detonation. Native targets and the landing camera take priority.
+The cockpit head view remains independent. `CAM Gxx` identifies the requested
+camera location. Native camera limits and terrain can obscure the view.
+
+Up to four recent detonation reports appear for eight seconds. The distance is
+the 3D separation between the bomb position at the game's Detonate callback
+and its assigned point. Terrain and armor labels come from the game flags.
+This does not establish damage to an object. Lost bombs without a detonation
+callback have no result. Observation expires after five minutes per bomb.
+
 ## Single-player flight test
 
 1. Fly an FS-12 with PAB-80LR in an ongoing single-player mission. Clear native targets.
 2. Press G at three separate locations. Tap Select on empty ground and confirm
    no marker is created or selected.
-3. Select G02, then G01. Check `NEXT G02 / 2 LEFT`.
+3. With gear up, select G02, then G01. Check `NEXT G02 / 2 LEFT` and the target camera.
 4. Release normally, once per point. G02 should disappear first, then G01.
    G03 should remain cyan. Removal confirms assignment, not impact.
-5. Select G03 and deselect it. It should remain available. Clear it manually.
+5. Watch for both detonation distances. Select G03 and deselect it. It should remain available.
 
-If assignment fails, check BepInEx for `Native Select and single-player release hooks ready`,
+If assignment fails, check BepInEx for `Native Select, target camera and single-player release hooks ready`
 or `Local release`. Confirm release without native
 targets is allowed and compare against a release with the queue off.
 

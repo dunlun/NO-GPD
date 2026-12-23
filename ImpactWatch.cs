@@ -1,0 +1,42 @@
+using System;
+using System.Collections.Generic;
+
+// Keep observation independent of editable markers and their selection queue.
+internal sealed class ImpactWatch<T, P> where T : class
+{
+    internal sealed class Shot
+    {
+        public T Object;
+        public int Number;
+        public P Point;
+        public float Expires;
+        public bool Ended;
+    }
+
+    readonly List<Shot> shots = new List<Shot>();
+    public Shot First { get { return shots.Count == 0 ? null : shots[0]; } }
+    public void Clear() { shots.Clear(); }
+    public void Add(T obj, int number, P point, float now)
+    {
+        shots.Add(new Shot { Object = obj, Number = number, Point = point, Expires = now + 300f });
+    }
+    public Shot End(T obj, float now)
+    {
+        foreach (Shot shot in shots)
+        {
+            if (shot.Ended || !ReferenceEquals(shot.Object, obj)) continue;
+            shot.Ended = true;
+            shot.Expires = now + 5f;
+            return shot;
+        }
+        return null;
+    }
+    public void Expire(float now, Predicate<T> gone)
+    {
+        for (int i = shots.Count - 1; i >= 0; i--)
+        {
+            Shot shot = shots[i];
+            if (now >= shot.Expires || (!shot.Ended && gone(shot.Object))) shots.RemoveAt(i);
+        }
+    }
+}

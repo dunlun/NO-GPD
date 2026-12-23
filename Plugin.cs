@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.2.2")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.3.0")]
 public sealed class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -20,6 +20,13 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
     string notice;
     float expiry;
     bool heldSelect;
+    readonly ImpactWatch<Missile, GlobalPosition> watch = new ImpactWatch<Missile, GlobalPosition>();
+    TargetCam directing;
+    GlobalPosition cameraPoint;
+    string cameraLabel;
+    readonly string[] results = new string[4];
+    readonly float[] resultExpiry = new float[4];
+    bool cameraFailed;
 
     void Awake()
     {
@@ -40,8 +47,12 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
                 postfix: Hook("CancelSelection"));
             harmony.Patch(AccessTools.Method(typeof(CombatHUD), "DeselectLast"),
                 prefix: Hook("DeselectLast"));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(TargetCam), "GetPositionAndSize"),
+                prefix: Hook("PointFrame"));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(Missile), "Detonate"),
+                prefix: Hook("BeforeDetonation"));
             instance = this;
-            Logger.LogInfo("Native Select and single-player release hooks ready");
+            Logger.LogInfo("Native Select, target camera and single-player release hooks ready");
         }
         catch (System.Exception ex)
         {
@@ -182,8 +193,77 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         AccessTools.Field(type, "knownPos").SetValue(seeker, destination);
         AccessTools.Field(type, "knownVel").SetValue(seeker, Vector3.zero);
         missile.SetAimpoint(destination, Vector3.zero);
+        watch.Add(missile, number, destination, Time.time);
         points.ConfirmAssignment();
         Notify("Assigned G" + number.ToString("00") + " / " + points.Remaining + " left");
+    }
+
+    static void BeforeDetonation(Missile __instance, bool hitTerrain, bool hitArmor)
+    {
+        var self = instance;
+        if (!self || self.watch.First == null || !__instance || __instance.disabled || !InSoloFlight()) return;
+        var shot = self.watch.End(__instance, Time.time);
+        if (shot == null) return;
+        float distance = (__instance.transform.position.ToGlobalPosition() - shot.Point).magnitude;
+        string kind = hitTerrain ? "Terrain" : hitArmor ? "Armor" : "Detonation";
+        for (int i = self.results.Length - 1; i > 0; i--)
+        {
+            self.results[i] = self.results[i - 1];
+            self.resultExpiry[i] = self.resultExpiry[i - 1];
+        }
+        self.results[0] = "G" + shot.Number.ToString("00") + "  " + kind + "  |  " +
+            distance.ToString("0.0") + " m from point";
+        self.resultExpiry[0] = Time.time + 8f;
+        self.Logger.LogInfo(self.results[0]);
+    }
+
+    // Override framing only inside our own call and only for an empty native list.
+    static bool PointFrame(TargetCam __instance, System.Collections.Generic.List<Unit> targets,
+        ref GlobalPosition position, ref float size)
+    {
+        var self = instance;
+        if (!self || !ReferenceEquals(__instance, self.directing) || targets.Count != 0) return true;
+        position = self.cameraPoint;
+        size = 90f;
+        return false;
+    }
+
+    void UpdateObservation()
+    {
+        cameraLabel = null;
+        if (!aircraft || !InSoloFlight())
+        {
+            watch.Clear();
+            return;
+        }
+        watch.Expire(Time.time, m => !m || m.disabled);
+        if (cameraFailed || !instance || !aircraft.targetCam || aircraft.gearDeployed ||
+            !CombatHUD.i || CombatHUD.i.HasTargets) return;
+        int number;
+        if (points.Remaining > 0)
+        {
+            cameraPoint = points[points.Active];
+            number = points.Number(points.Active);
+        }
+        else
+        {
+            var shot = watch.First;
+            if (shot == null) return;
+            cameraPoint = shot.Point;
+            number = shot.Number;
+        }
+        directing = aircraft.targetCam;
+        try
+        {
+            directing.SetTargetCam();
+            cameraLabel = "CAM G" + number.ToString("00");
+        }
+        catch (System.Exception ex)
+        {
+            cameraFailed = true;
+            Logger.LogError("Point camera disabled for this aircraft: " + ex);
+        }
+        finally { directing = null; }
     }
 
     Camera Cockpit()
@@ -210,9 +290,13 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         if (!ReferenceEquals(current, aircraft))
         {
             points.Clear();
+            watch.Clear();
+            cameraFailed = false;
+            System.Array.Clear(results, 0, results.Length);
             notice = null;
             aircraft = current;
         }
+        UpdateObservation();
         if (!aircraft || !DynamicMap.i || Time.timeScale <= 0 ||
             (!DynamicMap.mapMaximized && !Cockpit())) return;
         if (TextFocused()) return;
@@ -272,6 +356,10 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         if (DynamicMap.mapMaximized ? (!map.mapImage || map.mapDimension <= 0) : !cam) return;
         Color old = GUI.color;
         GUI.color = Color.cyan;
+        if (cameraLabel != null) GUI.Box(new Rect(20, 130, 120, 26), cameraLabel);
+        for (int i = 0; i < results.Length; i++)
+            if (results[i] != null && Time.time < resultExpiry[i])
+                GUI.Box(new Rect(20, 160 + i * 28, 320, 26), results[i]);
         if (notice != null && Time.unscaledTime < expiry)
             GUI.Box(new Rect(20, 70, 270, 26), notice);
         if (points.Remaining > 0)
