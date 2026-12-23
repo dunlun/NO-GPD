@@ -2,7 +2,13 @@ using BepInEx;
 using BepInEx.Configuration;
 using UnityEngine;
 
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.1.0")]
+#if ARYX
+[BepInDependency("AryxWeaponryExpansion", BepInDependency.DependencyFlags.HardDependency)]
+#endif
+#if CNO
+[BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
+#endif
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.1.1")]
 public sealed class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -13,6 +19,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
 
     void Awake()
     {
+        Logger.LogInfo("NO-GPD profile: " + Profile.Name);
         place = Config.Bind("Keys", "Place", KeyCode.G, "Shift to append, otherwise replace.");
         cycle = Config.Bind("Keys", "Cycle", KeyCode.RightBracket, "Select next point.");
         remove = Config.Bind("Keys", "Remove", KeyCode.Backspace, "Ctrl to clear all.");
