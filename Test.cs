@@ -49,7 +49,9 @@ class Test
         watch.Add(first, 4, 420, 0);
         watch.Add(second, 1, 120, 1);
         Check(watch.End(new object(), 2) == null);
-        Check(watch.End(second, 3).Point == 120);
+        var ended = watch.End(second, 3);
+        ended.Offset = 2.1f;
+        Check(ended.Point == 120 && ended.Offset == 2.1f);
         Check(watch.End(second, 4) == null && watch.First.Number == 4);
         Check(watch.End(first, 5).Point == 420);
         watch.Expire(9, m => true);
@@ -62,6 +64,9 @@ class Test
         watch.Add(second, 2, 20, 12);
         watch.Expire(313, m => false);
         Check(watch.First == null);
-        Console.WriteLine("Marker, selection, assignment, observation and compatibility tests passed");
+        Check(Readout.Eta(605, 10) == "01:01" && Readout.Eta(500, -2) == "--:--");
+        Check(Readout.Eta(200, 0) == "--:--" && Readout.Eta(36000, 5) == "--:--");
+        Check(Readout.Bearing(-1, 0) == "270\u00b0" && Readout.Bearing(0, 1) == "000\u00b0");
+        Console.WriteLine("Marker, selection, assignment, observation, readout and compatibility tests passed");
     }
 }

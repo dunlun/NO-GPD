@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.3.0")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.3.1")]
 public sealed class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -27,6 +27,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
     readonly string[] results = new string[4];
     readonly float[] resultExpiry = new float[4];
     bool cameraFailed;
+    readonly PointMonitor monitor = new PointMonitor();
+    bool monitorFailed;
 
     void Awake()
     {
@@ -131,6 +133,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
 
     void OnDestroy()
     {
+        monitor.Close();
         instance = null;
         if (harmony != null) harmony.UnpatchSelf();
     }
@@ -205,6 +208,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         var shot = self.watch.End(__instance, Time.time);
         if (shot == null) return;
         float distance = (__instance.transform.position.ToGlobalPosition() - shot.Point).magnitude;
+        shot.Offset = distance;
         string kind = hitTerrain ? "Terrain" : hitArmor ? "Armor" : "Detonation";
         for (int i = self.results.Length - 1; i > 0; i--)
         {
@@ -256,7 +260,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         try
         {
             directing.SetTargetCam();
-            cameraLabel = "CAM G" + number.ToString("00");
+            cameraLabel = "G" + number.ToString("00");
         }
         catch (System.Exception ex)
         {
@@ -292,11 +296,26 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             points.Clear();
             watch.Clear();
             cameraFailed = false;
+            monitorFailed = false;
             System.Array.Clear(results, 0, results.Length);
             notice = null;
             aircraft = current;
         }
         UpdateObservation();
+        if (!monitorFailed)
+        {
+            try
+            {
+                if (cameraLabel == null) monitor.Close();
+                else monitor.Show(aircraft, cameraPoint, cameraLabel, points.Remaining == 0 ? watch.First : null);
+            }
+            catch (System.Exception ex)
+            {
+                monitorFailed = true;
+                Logger.LogError("Point monitor unavailable: " + ex);
+                monitor.Close();
+            }
+        }
         if (!aircraft || !DynamicMap.i || Time.timeScale <= 0 ||
             (!DynamicMap.mapMaximized && !Cockpit())) return;
         if (TextFocused()) return;
@@ -348,6 +367,20 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             (900f * image.lossyScale.x / map.mapDimension);
     }
 
+    GUIStyle symbology;
+    static void Stroke(float x, float y, float w, float h)
+    {
+        GUI.DrawTexture(new Rect(x, y, w, h), Texture2D.whiteTexture);
+    }
+
+    void Caption(float x, float y, string text, Color color)
+    {
+        GUI.color = new Color(0, 0, 0, .8f);
+        GUI.Label(new Rect(x+1,y+1,430,26), text, symbology);
+        GUI.color = color;
+        GUI.Label(new Rect(x,y,430,26), text, symbology);
+    }
+
     void OnGUI()
     {
         if (Event.current.type != EventType.Repaint || !aircraft || !DynamicMap.i) return;
@@ -355,26 +388,47 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         Camera cam = Cockpit();
         if (DynamicMap.mapMaximized ? (!map.mapImage || map.mapDimension <= 0) : !cam) return;
         Color old = GUI.color;
-        GUI.color = Color.cyan;
-        if (cameraLabel != null) GUI.Box(new Rect(20, 130, 120, 26), cameraLabel);
+        if (symbology == null)
+        {
+            symbology = new GUIStyle(GUI.skin.label);
+            symbology.normal.textColor = Color.white;
+            symbology.padding = new RectOffset();
+        }
+        symbology.fontSize = Mathf.Clamp(Mathf.RoundToInt(Screen.height / 77f), 13, 21);
+        Color hud = new Color(.55f,1f,.72f);
+        Color selected = PointMonitor.SelectionColor();
         for (int i = 0; i < results.Length; i++)
             if (results[i] != null && Time.time < resultExpiry[i])
-                GUI.Box(new Rect(20, 160 + i * 28, 320, 26), results[i]);
+                Caption(24, 136 + i * 24, results[i], hud);
         if (notice != null && Time.unscaledTime < expiry)
-            GUI.Box(new Rect(20, 70, 270, 26), notice);
+            Caption(24, 78, notice, hud);
         if (points.Remaining > 0)
-            GUI.Box(new Rect(20, 100, 270, 26), "GPD  |  NEXT G" + points.Number(points.Active).ToString("00") +
-                "  |  " + points.Remaining + " LEFT");
+            Caption(24, 102, "G" + points.Number(points.Active).ToString("00") +
+                "   SEL " + points.Remaining, selected);
         for (int i = 0; i < points.Count; i++)
         {
             Vector3 screen = Project(points[i], DynamicMap.mapMaximized, cam);
             if (!DynamicMap.mapMaximized && screen.z <= 0) continue;
-            GUI.color = points.Selected(i) ? (points.Active == i ? Color.yellow : Color.green) : Color.cyan;
+            bool locked = points.Selected(i);
+            Color tint = locked ? selected : hud;
+            GUI.color = tint;
             float y = Screen.height - screen.y;
-            GUI.DrawTexture(new Rect(screen.x-5,y-1,10,2), Texture2D.whiteTexture);
-            GUI.DrawTexture(new Rect(screen.x-1,y-5,2,10), Texture2D.whiteTexture);
+            float r = locked ? (points.Active == i ? 14 : 10) : 5;
+            if (locked)
+            {
+                Stroke(screen.x-r,y-r,2*r,2);
+                Stroke(screen.x-r,y+r-2,2*r,2);
+                Stroke(screen.x-r,y-r,2,2*r);
+                Stroke(screen.x+r-2,y-r,2,2*r);
+            }
+            else
+            {
+                Stroke(screen.x-r,y-1,2*r,2);
+                Stroke(screen.x-1,y-r,2,2*r);
+            }
             string focus = points.Remaining == 0 && points.Active == i ? ">" : "";
-            GUI.Box(new Rect(screen.x+7,y-11,48,22), focus + "G" + points.Number(i).ToString("00"));
+            if (DynamicMap.mapMaximized || points.Active == i)
+                Caption(screen.x+r+4,y-symbology.fontSize*.6f,focus+"G"+points.Number(i).ToString("00"),tint);
         }
         GUI.color = old;
     }

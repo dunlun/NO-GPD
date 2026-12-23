@@ -2,7 +2,7 @@ param([string]$Game = 'E:\SteamLibrary\steamapps\common\Nuclear Option')
 $ErrorActionPreference = 'Stop'
 $out = (New-Item -ItemType Directory -Force "$PSScriptRoot\bin").FullName
 $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-& $compiler /nologo "/out:$out\Test.exe" "$PSScriptRoot\Points.cs" "$PSScriptRoot\Test.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs"
+& $compiler /nologo "/out:$out\Test.exe" "$PSScriptRoot\Points.cs" "$PSScriptRoot\Test.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs" "$PSScriptRoot\Readout.cs"
 if ($LASTEXITCODE) { throw 'Test build failed' }
 & "$out\Test.exe"
 if ($LASTEXITCODE) { throw 'Tests failed' }
@@ -26,6 +26,16 @@ try {
     $module = $gameAssembly.MainModule
     $missile = $module.GetType('Missile')
     $hud = $module.GetType('CombatHUD')
+    $screen = $module.GetType('TargetScreenUI')
+    if ($module.GetType('TargetCam').Fields.Name -notcontains 'targetScreenUI' -or
+        $screen.Methods.FullName -notcontains 'System.Void TargetScreenUI::ToggleInfoDisplay(System.Boolean)') {
+        throw 'Target display API changed'
+    }
+    foreach ($field in 'cam','scaleVector','bottomLeft','targetBoxSprite','displayingInfo','typeText',
+        'pilotText','distance','heading','altitude','rel_altitude','gridText','magText','modeText',
+        'bearingText','bearingImg','speed','rel_speed') {
+        if ($screen.Fields.Name -notcontains $field) { throw "Missing target screen field: $field" }
+    }
     $frame = $module.GetType('TargetCam').Methods | Where-Object Name -eq GetPositionAndSize
     $detonate = $missile.Methods | Where-Object Name -eq Detonate
     if (($frame.Parameters.Name -join ',') -ne 'targets,position,size' -or
@@ -46,12 +56,12 @@ try {
         if ($fields -notcontains "GlobalPosition ${type}::knownPos" -or
             $fields -notcontains "UnityEngine.Vector3 ${type}::knownVel") { throw "Changed seeker: $type" }
     }
-    Write-Host 'Verified release, seeker and selection hook metadata'
+    Write-Host 'Verified release, seeker, selection and target display metadata'
 } finally { $gameAssembly.Dispose() }
 foreach ($name in $profiles.Keys) {
     $folder = (New-Item -ItemType Directory -Force "$out\$name").FullName
     $dll = "$folder\NO-GPD.dll"
-    & $compiler /nologo /noconfig /nostdlib /target:library "/define:$($profiles[$name])" "/out:$dll" @refs "$PSScriptRoot\Points.cs" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Profile.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs"
+    & $compiler /nologo /noconfig /nostdlib /target:library "/define:$($profiles[$name])" "/out:$dll" @refs "$PSScriptRoot\Points.cs" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Profile.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs" "$PSScriptRoot\PointMonitor.cs" "$PSScriptRoot\Readout.cs"
     if ($LASTEXITCODE) { throw "Plugin build failed: $name" }
 
     # Verify the compiled plugin without launching Unity or loading either add-on.

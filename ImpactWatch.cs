@@ -11,6 +11,7 @@ internal sealed class ImpactWatch<T, P> where T : class
         public P Point;
         public float Expires;
         public bool Ended;
+        public float Offset;
     }
 
     readonly List<Shot> shots = new List<Shot>();

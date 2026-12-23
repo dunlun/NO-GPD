@@ -1,4 +1,4 @@
-# NO-GPD 0.3.0
+# NO-GPD 0.3.1
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player FS-12 point delivery for PAB-80LR. Multiplayer
@@ -22,10 +22,11 @@ use the game's map and camera APIs. In-game compatibility remains unverified.
 ## Controls
 
 Press `G` (configurable as `Keys.Place`) once per marker on the enlarged map
-or at the cockpit reticle. New markers are cyan and unselected.
+or at the cockpit reticle. New markers appear as small crosses.
 In a single-player FS-12 with no native targets, tap the game's **Select**
 binding over a marker cross to toggle its selection. Empty ground is ignored.
-The next marker is yellow and subsequent selections are green. Native unit
+Selected markers use square outlines in the HUD theme's selected color.
+The next marker has a larger square. Native unit
 targets take priority. Deselect Last and Deselect All retain the markers.
 
 `]` cancels selection and cycles the editing cursor. `Backspace` removes the
@@ -38,8 +39,15 @@ mods; rebind conflicts in `BepInEx/config/local.no.gpd.cfg`.
 The aircraft target camera follows the next selected point. When the selection
 queue empties, it watches the oldest outstanding assignment, including five
 seconds after detonation. Native targets and the landing camera take priority.
-The cockpit head view remains independent. `CAM Gxx` identifies the requested
+The cockpit head view remains independent. `POINT Gxx` identifies the requested
 camera location. Native camera limits and terrain can obscure the view.
+
+The target monitor uses the game's own text fields for slant range, grid,
+bearing, elevation, relative altitude, magnification and camera mode.
+`A/C` shows aircraft ground speed and estimated time to the point using horizontal
+closing speed. When observing a released bomb, `BOMB` shows its speed and ETA
+using 3D closing speed. Both estimates assume constant closing speed; `--:--`
+means no usable estimate. After detonation, `ERR` shows the measured offset.
 
 Up to four recent detonation reports appear for eight seconds. The distance is
 the 3D separation between the bomb position at the game's Detonate callback
