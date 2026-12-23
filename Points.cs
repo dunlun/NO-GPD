@@ -2,51 +2,70 @@ using System.Collections.Generic;
 
 internal sealed class Points<T>
 {
-    readonly List<T> items = new List<T>();
-    public int Active { get; private set; }
-    public int Remaining { get; private set; }
-    public int Count { get { return items.Count; } }
-    public T this[int index] { get { return items[index]; } }
-
-    public Points() { Clear(); }
-    public void Clear() { Cancel(); items.Clear(); Active = -1; }
-    public void Cancel() { Remaining = 0; }
-    public void Begin()
+    sealed class Marker
     {
-        Remaining = Count;
-        if (Count > 0) Active = 0;
+        public int Id;
+        public T Value;
     }
-    public void SelectOne(int index)
+
+    readonly List<Marker> items = new List<Marker>();
+    readonly List<Marker> selected = new List<Marker>();
+    int nextId = 1;
+    int cursor = -1;
+
+    public int Count { get { return items.Count; } }
+    public int Remaining { get { return selected.Count; } }
+    public int Active { get { return Remaining == 0 ? cursor : items.IndexOf(selected[0]); } }
+    public T this[int index] { get { return items[index].Value; } }
+    public int Number(int index) { return items[index].Id; }
+    public bool Selected(int index) { return selected.Contains(items[index]); }
+
+    public void Place(T value)
+    {
+        items.Add(new Marker { Id = nextId++, Value = value });
+        cursor = Count - 1;
+    }
+
+    public void Toggle(int index)
     {
         if (index < 0 || index >= Count) return;
-        Active = index;
-        Remaining = 1;
+        cursor = index;
+        if (!selected.Remove(items[index])) selected.Add(items[index]);
     }
-    public bool TryAssign(out T value)
+
+    public void Cancel() { selected.Clear(); }
+    public void DeselectLast()
     {
-        value = default(T);
-        if (Remaining == 0) return false;
-        value = items[Active];
-        if (--Remaining > 0) Active++;
-        return true;
+        if (Remaining > 0) selected.RemoveAt(Remaining - 1);
     }
-    public void Place(T point, bool append)
+
+    public void Clear()
     {
         Cancel();
-        if (!append) Clear();
-        items.Add(point);
-        Active = Count - 1;
+        items.Clear();
+        cursor = -1;
+        nextId = 1;
     }
+
     public void Next()
     {
+        if (Count == 0) return;
+        cursor = (Active + 1) % Count;
         Cancel();
-        if (Count > 0) Active = (Active + 1) % Count;
     }
+
     public void RemoveActive()
     {
-        Cancel();
-        if (Active < 0) return;
-        items.RemoveAt(Active);
-        if (Active == Count) Active--;
+        int index = Active;
+        if (index < 0) return;
+        selected.Remove(items[index]);
+        items.RemoveAt(index);
+        cursor = System.Math.Min(index, Count - 1);
+        if (Count == 0) nextId = 1;
+    }
+
+    public void ConfirmAssignment()
+    {
+        if (Remaining > 0) RemoveActive();
     }
 }

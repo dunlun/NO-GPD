@@ -9,11 +9,11 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.2.1")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.2.2")]
 public sealed class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
-    ConfigEntry<KeyCode> place, cycle, remove, toggle;
+    ConfigEntry<KeyCode> place, cycle, remove;
     static GroundPointDesignator instance;
     Harmony harmony;
     Aircraft aircraft;
@@ -24,10 +24,9 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
     void Awake()
     {
         Logger.LogInfo("NO-GPD profile: " + Profile.Name);
-        place = Config.Bind("Keys", "Place", KeyCode.G, "Shift to append, otherwise replace.");
-        cycle = Config.Bind("Keys", "Cycle", KeyCode.RightBracket, "Select next point.");
+        place = Config.Bind("Keys", "Place", KeyCode.G, "Place one unselected marker per press.");
+        cycle = Config.Bind("Keys", "Cycle", KeyCode.RightBracket, "Cancel selection and focus next marker for editing.");
         remove = Config.Bind("Keys", "Remove", KeyCode.Backspace, "Ctrl to clear all.");
-        toggle = Config.Bind("Keys", "PointDelivery", KeyCode.F7, "Start or cancel one pass through all points.");
         try
         {
             harmony = new Harmony("local.no.gpd");
@@ -40,7 +39,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             harmony.Patch(AccessTools.Method(typeof(CombatHUD), "DeselectAll"),
                 postfix: Hook("CancelSelection"));
             harmony.Patch(AccessTools.Method(typeof(CombatHUD), "DeselectLast"),
-                prefix: Hook("CancelSelection"));
+                prefix: Hook("DeselectLast"));
             instance = this;
             Logger.LogInfo("Native Select and single-player release hooks ready");
         }
@@ -63,6 +62,11 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
     static void CancelSelection()
     {
         if (instance) instance.points.Cancel();
+    }
+
+    static void DeselectLast()
+    {
+        if (instance) instance.points.DeselectLast();
     }
 
     static void AfterCockpitSelect(bool paint, bool __state)
@@ -101,18 +105,10 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             nearest = i;
             distance = d;
         }
-        bool append = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-        if (nearest >= 0 && !append)
-        {
-            points.SelectOne(nearest);
-            Notify("Selected G" + (nearest+1).ToString("00"));
-            return;
-        }
-        GlobalPosition point;
-        if (!Pick(out point)) return;
-        points.Place(point, append);
-        points.Begin();
-        Notify("Selected " + points.Count + " point(s)");
+        if (nearest < 0) return;
+        points.Toggle(nearest);
+        Notify((points.Selected(nearest) ? "Selected G" : "Deselected G") +
+            points.Number(nearest).ToString("00"));
     }
 
     Vector3 Sight()
@@ -139,23 +135,6 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         notice = "GPD: " + message;
         expiry = Time.unscaledTime + 3;
         Logger.LogInfo(notice);
-    }
-
-    void ToggleDelivery()
-    {
-        if (points.Remaining > 0) { points.Cancel(); Notify("Queue cancelled"); return; }
-        if (!instance) { Notify("Hook unavailable"); return; }
-        if (!InSoloFlight()) { Notify("Single-player only"); return; }
-        if (points.Count == 0) { Notify("Place points first"); return; }
-        var def = aircraft.definition;
-        if (!def || !Compatibility.IsRevoker(def.code, def.unitName, aircraft.unitName))
-        {
-            Logger.LogWarning("Aircraft identifiers: " + aircraft.unitName + (def ? " / " + def.code + " / " + def.unitName : ""));
-            Notify("FS-12 required");
-            return;
-        }
-        points.Begin();
-        Notify("PAB-80LR queue started");
     }
 
     // The base seeker has already initialized its fallback position. Leave native
@@ -197,13 +176,13 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             Notify("Unsupported seeker");
             return;
         }
-        int number = points.Active + 1;
+        int number = points.Number(points.Active);
         GlobalPosition destination = points[points.Active];
         var type = seeker.GetType();
         AccessTools.Field(type, "knownPos").SetValue(seeker, destination);
         AccessTools.Field(type, "knownVel").SetValue(seeker, Vector3.zero);
         missile.SetAimpoint(destination, Vector3.zero);
-        points.TryAssign(out destination);
+        points.ConfirmAssignment();
         Notify("Assigned G" + number.ToString("00") + " / " + points.Remaining + " left");
     }
 
@@ -237,8 +216,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         if (!aircraft || !DynamicMap.i || Time.timeScale <= 0 ||
             (!DynamicMap.mapMaximized && !Cockpit())) return;
         if (TextFocused()) return;
-        if (Input.GetKeyDown(toggle.Value)) ToggleDelivery();
-        else if (Input.GetKeyDown(remove.Value))
+        if (Input.GetKeyDown(remove.Value))
         {
             if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)) points.Clear();
             else points.RemoveActive();
@@ -252,8 +230,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
                 Notify("No ground point");
                 return;
             }
-            notice = null;
-            points.Place(point, Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+            points.Place(point);
+            Notify("Placed G" + points.Number(points.Count - 1).ToString("00"));
         }
     }
 
@@ -297,17 +275,18 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         if (notice != null && Time.unscaledTime < expiry)
             GUI.Box(new Rect(20, 70, 270, 26), notice);
         if (points.Remaining > 0)
-            GUI.Box(new Rect(20, 100, 270, 26), "GPD  |  NEXT G" + (points.Active + 1).ToString("00") +
+            GUI.Box(new Rect(20, 100, 270, 26), "GPD  |  NEXT G" + points.Number(points.Active).ToString("00") +
                 "  |  " + points.Remaining + " LEFT");
         for (int i = 0; i < points.Count; i++)
         {
             Vector3 screen = Project(points[i], DynamicMap.mapMaximized, cam);
             if (!DynamicMap.mapMaximized && screen.z <= 0) continue;
-            GUI.color = points.Active == i ? Color.yellow : Color.cyan;
+            GUI.color = points.Selected(i) ? (points.Active == i ? Color.yellow : Color.green) : Color.cyan;
             float y = Screen.height - screen.y;
             GUI.DrawTexture(new Rect(screen.x-5,y-1,10,2), Texture2D.whiteTexture);
             GUI.DrawTexture(new Rect(screen.x-1,y-5,2,10), Texture2D.whiteTexture);
-            GUI.Box(new Rect(screen.x+7,y-11,44,22), "G" + (i+1).ToString("00"));
+            string focus = points.Remaining == 0 && points.Active == i ? ">" : "";
+            GUI.Box(new Rect(screen.x+7,y-11,48,22), focus + "G" + points.Number(i).ToString("00"));
         }
         GUI.color = old;
     }

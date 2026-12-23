@@ -1,4 +1,4 @@
-# NO-GPD 0.2.1
+# NO-GPD 0.2.2
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player FS-12 point delivery for PAB-80LR. Multiplayer
@@ -21,35 +21,30 @@ use the game's map and camera APIs. In-game compatibility remains unverified.
 
 ## Controls
 
-In a single-player FS-12, tap the game's **Select** binding on the enlarged
-map or at the cockpit aiming reticle. Native unit targets take priority.
-With no unit selected, a tap on terrain creates and queues one point,
-replacing earlier markers. Tap a marker cross to queue just that point
-and retain the others. Shift+Select adds a new point and queues all markers
-from G01. Native deselection cancels the queue and keeps the markers.
-Holding Select for native paint selection is separate.
+Press `G` (configurable as `Keys.Place`) once per marker on the enlarged map
+or at the cockpit reticle. New markers are cyan and unselected.
+In a single-player FS-12 with no native targets, tap the game's **Select**
+binding over a marker cross to toggle its selection. Empty ground is ignored.
+The next marker is yellow and subsequent selections are green. Native unit
+targets take priority. Deselect Last and Deselect All retain the markers.
 
-For manual placement without activating the queue, press `G`
-to replace the list or `Shift+G` to append. `]` cycles the active point;
-`Backspace` removes it and `Ctrl+Backspace` clears the list.
+`]` cancels selection and cycles the editing cursor. `Backspace` removes the
+active marker and `Ctrl+Backspace` clears all markers. F7 is unused.
 Changing aircraft clears the list. Key presses also reach the game and other
 mods; rebind conflicts in `BepInEx/config/local.no.gpd.cfg`.
 
 ## Single-player flight test
 
 1. Fly an FS-12 with PAB-80LR in an ongoing single-player mission. Clear native targets.
-2. Tap Select on empty ground. Append another using Shift+Select. Verify the
-   numbered crosses remain fixed when moving your head and zooming the map.
-3. Check `NEXT G01 / 2 LEFT`. No F7 is needed. If inactive, `F7` queues all markers.
-4. Release normally, once per point. Check for `Assigned G01` then `Assigned G02`.
-   The message confirms assignment in the seeker, not arrival at the point.
-   The queue stops after one pass. The markers remain available.
-5. Press `F7` while active to cancel. Editing or cycling cancels the queue too.
-   A PAB-80LR with a native target cancels the queue and keeps its target.
-   Other weapons do not consume points. No release is automated.
+2. Press G at three separate locations. Tap Select on empty ground and confirm
+   no marker is created or selected.
+3. Select G02, then G01. Check `NEXT G02 / 2 LEFT`.
+4. Release normally, once per point. G02 should disappear first, then G01.
+   G03 should remain cyan. Removal confirms assignment, not impact.
+5. Select G03 and deselect it. It should remain available. Clear it manually.
 
 If assignment fails, check BepInEx for `Native Select and single-player release hooks ready`,
-`Aircraft identifiers` or `Local release`. Confirm release without native
+or `Local release`. Confirm release without native
 targets is allowed and compare against a release with the queue off.
 
 ## Build and verify
