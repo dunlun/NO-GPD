@@ -23,17 +23,24 @@ $profiles = [ordered]@{
 $null = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$Game\BepInEx\core\Mono.Cecil.dll"))
 $gameAssembly = [Mono.Cecil.AssemblyDefinition]::ReadAssembly("$Game\NuclearOption_Data\Managed\Assembly-CSharp.dll")
 try {
-    $seeker = $gameAssembly.MainModule.GetType('OpticalSeekerBomb')
-    $base = $gameAssembly.MainModule.GetType('MissileSeeker')
-    $init = $seeker.Methods | Where-Object { $_.FullName -eq 'System.Void OpticalSeekerBomb::Initialize(Unit,GlobalPosition)' }
-    if (!$init -or $init.Parameters[0].Name -ne 'target' -or
-        $seeker.BaseType.FullName -ne $base.FullName -or
-        $base.Fields.FullName -notcontains 'Missile MissileSeeker::missile' -or
-        $seeker.Fields.FullName -notcontains 'GlobalPosition OpticalSeekerBomb::knownPos' -or
-        $seeker.Fields.FullName -notcontains 'UnityEngine.Vector3 OpticalSeekerBomb::knownVel') {
-        throw 'Game seeker API changed; review the Harmony hook.'
+    $module = $gameAssembly.MainModule
+    $missile = $module.GetType('Missile')
+    $hud = $module.GetType('CombatHUD')
+    $select = $hud.Methods | Where-Object Name -eq TargetSelect
+    if ($missile.Methods.FullName -notcontains 'System.Void Missile::LocalStart()' -or
+        $missile.Fields.FullName -notcontains 'MissileSeeker Missile::seeker' -or
+        $missile.Fields.FullName -notcontains 'Unit Missile::target' -or
+        $select.Parameters[0].Name -ne 'paint' -or
+        $hud.Methods.Name -notcontains 'DeselectLast' -or $hud.Methods.Name -notcontains 'DeselectAll' -or
+        $module.GetType('DynamicMap').Methods.Name -notcontains 'SelectFromMap') {
+        throw 'Game API changed; review the Harmony hooks.'
     }
-    Write-Host 'Verified optical seeker hook signature and fields'
+    foreach ($type in 'OpticalSeeker','OpticalSeekerBomb') {
+        $fields = $module.GetType($type).Fields.FullName
+        if ($fields -notcontains "GlobalPosition ${type}::knownPos" -or
+            $fields -notcontains "UnityEngine.Vector3 ${type}::knownVel") { throw "Changed seeker: $type" }
+    }
+    Write-Host 'Verified release, seeker and selection hook metadata'
 } finally { $gameAssembly.Dispose() }
 foreach ($name in $profiles.Keys) {
     $folder = (New-Item -ItemType Directory -Force "$out\$name").FullName

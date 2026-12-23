@@ -31,6 +31,11 @@ class Test
         Check(list.TryAssign(out point) && point == 1 && list.Remaining == 0);
         list.Place(2, true);
         list.Place(3, true);
+        list.SelectOne(1);
+        Check(list.Remaining == 1 && list.TryAssign(out point) && point == 2);
+        Check(!list.TryAssign(out point) && list.Count == 3);
+        list.SelectOne(-1);
+        Check(list.Remaining == 0);
         list.Begin();
         for (int i = 1; i <= 3; i++)
             Check(list.TryAssign(out point) && point == i && list.Remaining == 3-i);

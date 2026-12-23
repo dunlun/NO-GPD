@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.2.0")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.2.1")]
 public sealed class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -19,6 +19,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
     Aircraft aircraft;
     string notice;
     float expiry;
+    bool heldSelect;
 
     void Awake()
     {
@@ -30,16 +31,95 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         try
         {
             harmony = new Harmony("local.no.gpd");
-            harmony.Patch(AccessTools.Method(typeof(OpticalSeekerBomb), "Initialize",
-                new System.Type[] { typeof(Unit), typeof(GlobalPosition) }),
-                postfix: new HarmonyMethod(typeof(GroundPointDesignator), "AfterInitialize"));
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(Missile), "LocalStart"),
+                postfix: Hook("AfterLocalStart"));
+            harmony.Patch(AccessTools.Method(typeof(CombatHUD), "TargetSelect"),
+                prefix: Hook("BeforeSelect"), postfix: Hook("AfterCockpitSelect"));
+            harmony.Patch(AccessTools.Method(typeof(DynamicMap), "SelectFromMap"),
+                prefix: Hook("BeforeSelect"), postfix: Hook("AfterMapSelect"));
+            harmony.Patch(AccessTools.Method(typeof(CombatHUD), "DeselectAll"),
+                postfix: Hook("CancelSelection"));
+            harmony.Patch(AccessTools.Method(typeof(CombatHUD), "DeselectLast"),
+                prefix: Hook("CancelSelection"));
             instance = this;
-            Logger.LogInfo("Single-player optical bomb hook ready");
+            Logger.LogInfo("Native Select and single-player release hooks ready");
         }
         catch (System.Exception ex)
         {
             Logger.LogError("Point delivery unavailable: " + ex);
         }
+    }
+
+    static HarmonyMethod Hook(string method)
+    {
+        return new HarmonyMethod(typeof(GroundPointDesignator), method);
+    }
+
+    static void BeforeSelect(out bool __state)
+    {
+        __state = CombatHUD.i && !CombatHUD.i.HasTargets;
+    }
+
+    static void CancelSelection()
+    {
+        if (instance) instance.points.Cancel();
+    }
+
+    static void AfterCockpitSelect(bool paint, bool __state)
+    {
+        if (!instance) return;
+        bool held = instance.heldSelect;
+        instance.heldSelect = paint;
+        if (paint || held || DynamicMap.mapMaximized) return;
+        instance.SelectGround(__state, false);
+    }
+
+    static void AfterMapSelect(bool __state)
+    {
+        if (instance && DynamicMap.mapMaximized) instance.SelectGround(__state, true);
+    }
+
+    void SelectGround(bool wasEmpty, bool map)
+    {
+        if (CombatHUD.i && CombatHUD.i.HasTargets) { points.Cancel(); return; }
+        if (!InSoloFlight() || !aircraft || aircraft.disabled || !DynamicMap.i || !CombatHUD.i ||
+            Time.timeScale <= 0 || !wasEmpty || TextFocused()) return;
+        var def = aircraft.definition;
+        if (!def || !Compatibility.IsRevoker(def.code, def.unitName, aircraft.unitName)) return;
+        Camera camera = Cockpit();
+        if (map ? (!DynamicMap.i.mapImage || DynamicMap.i.mapDimension <= 0 ||
+            !DynamicMap.i.IsCursorInMapRectangle()) : !camera) return;
+        Vector3 cursor = map ? Input.mousePosition : Sight();
+        int nearest = -1;
+        float distance = 16f * 16f;
+        for (int i = 0; i < points.Count; i++)
+        {
+            Vector3 marker = Project(points[i], map, camera);
+            if (!map && marker.z <= 0) continue;
+            float d = ((Vector2)(marker - cursor)).sqrMagnitude;
+            if (d >= distance) continue;
+            nearest = i;
+            distance = d;
+        }
+        bool append = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+        if (nearest >= 0 && !append)
+        {
+            points.SelectOne(nearest);
+            Notify("Selected G" + (nearest+1).ToString("00"));
+            return;
+        }
+        GlobalPosition point;
+        if (!Pick(out point)) return;
+        points.Place(point, append);
+        points.Begin();
+        Notify("Selected " + points.Count + " point(s)");
+    }
+
+    Vector3 Sight()
+    {
+        if (CombatHUD.i && CombatHUD.i.targetDesignator)
+            return CombatHUD.i.targetDesignator.transform.position;
+        return new Vector3(Screen.width * .5f, Screen.height * .5f, 0);
     }
 
     void OnDestroy()
@@ -80,33 +160,51 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
 
     // The base seeker has already initialized its fallback position. Leave native
     // target acquisition, release checks, flight physics and ammunition intact.
-    static void AfterInitialize(Unit target, Missile ___missile,
-        ref GlobalPosition ___knownPos, ref Vector3 ___knownVel)
+    static void AfterLocalStart(Missile __instance, MissileSeeker ___seeker, Unit ___target)
     {
         var self = instance;
-        if (!self || self.points.Remaining == 0 || !InSoloFlight() || !___missile) return;
+        if (!self || self.points.Remaining == 0 || !InSoloFlight() || !__instance) return;
+        try { self.Assign(__instance, ___seeker, ___target); }
+        catch (System.Exception ex) { self.Logger.LogError("Release hook: " + ex); }
+    }
+
+    void Assign(Missile missile, MissileSeeker seeker, Unit target)
+    {
+        if (!missile.owner)
+        {
+            Logger.LogWarning("Release skipped: missing owner; seeker=" + (seeker ? seeker.GetType().Name : "none"));
+            return;
+        }
         Aircraft local;
         if (!GameManager.GetLocalAircraft(out local) || !local || local.disabled ||
-            local != self.aircraft || ___missile.owner != local) return;
-        if (target || ___missile.targetID.IsValid)
-        {
-            self.points.Cancel();
-            self.Notify("Native target: queue cancelled");
-            return;
-        }
-        var info = ___missile.GetWeaponInfo();
+            local != aircraft || missile.owner != local) return;
+        var info = missile.GetWeaponInfo();
+        Logger.LogInfo("Local release: " + (info ? info.shortName + " / " + info.weaponName : "no WeaponInfo")
+            + "; seeker=" + (seeker ? seeker.GetType().Name : "none"));
         if (!info || info.nuclear || !Compatibility.IsPab80(info.shortName, info.weaponName))
         {
-            if (info) self.Logger.LogWarning("Skipped weapon: " + info.shortName + " / " + info.weaponName);
-            self.Notify("Requires PAB-80LR");
+            Notify("Requires PAB-80LR");
             return;
         }
-        int number = self.points.Active + 1;
-        GlobalPosition destination;
-        if (!self.points.TryAssign(out destination)) return;
-        ___knownPos = destination;
-        ___knownVel = Vector3.zero;
-        self.Notify("Assigned G" + number.ToString("00") + " / " + self.points.Remaining + " left");
+        if (target || missile.targetID.IsValid)
+        {
+            points.Cancel();
+            Notify("Native target: queue cancelled");
+            return;
+        }
+        if (!(seeker is OpticalSeeker) && !(seeker is OpticalSeekerBomb))
+        {
+            Notify("Unsupported seeker");
+            return;
+        }
+        int number = points.Active + 1;
+        GlobalPosition destination = points[points.Active];
+        var type = seeker.GetType();
+        AccessTools.Field(type, "knownPos").SetValue(seeker, destination);
+        AccessTools.Field(type, "knownVel").SetValue(seeker, Vector3.zero);
+        missile.SetAimpoint(destination, Vector3.zero);
+        points.TryAssign(out destination);
+        Notify("Assigned G" + number.ToString("00") + " / " + points.Remaining + " left");
     }
 
     Camera Cockpit()
@@ -114,6 +212,14 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         var manager = CameraStateManager.i;
         return manager && manager.currentState == manager.cockpitState &&
             manager.followingUnit == aircraft ? manager.mainCamera : null;
+    }
+
+    static bool TextFocused()
+    {
+        var events = UnityEngine.EventSystems.EventSystem.current;
+        var selected = events ? events.currentSelectedGameObject : null;
+        return selected && (selected.GetComponentInParent<UnityEngine.UI.InputField>() ||
+            selected.GetComponentInParent<TMPro.TMP_InputField>());
     }
 
     void LateUpdate()
@@ -130,13 +236,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         }
         if (!aircraft || !DynamicMap.i || Time.timeScale <= 0 ||
             (!DynamicMap.mapMaximized && !Cockpit())) return;
-        if (UnityEngine.EventSystems.EventSystem.current &&
-            UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject)
-        {
-            var selected = UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject;
-            if (selected.GetComponentInParent<UnityEngine.UI.InputField>() ||
-                selected.GetComponentInParent<TMPro.TMP_InputField>()) return;
-        }
+        if (TextFocused()) return;
         if (Input.GetKeyDown(toggle.Value)) ToggleDelivery();
         else if (Input.GetKeyDown(remove.Value))
         {
@@ -170,11 +270,20 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         else
         {
             Camera cam = Cockpit();
-            if (!cam || !Physics.Raycast(cam.ViewportPointToRay(new Vector3(.5f,.5f,0)),
+            if (!cam || !Physics.Raycast(cam.ScreenPointToRay(Sight()),
                 out hit, Mathf.Infinity, PhysicsLayers.StaticsMask, QueryTriggerInteraction.Ignore)) return false;
         }
         point = hit.point.ToGlobalPosition();
         return true;
+    }
+
+    static Vector3 Project(GlobalPosition point, bool onMap, Camera cam)
+    {
+        if (!onMap) return cam.WorldToScreenPoint(point.ToLocalPosition());
+        var map = DynamicMap.i;
+        Transform image = map.mapImage.transform;
+        return image.position + new Vector3(point.x, point.z, 0) *
+            (900f * image.lossyScale.x / map.mapDimension);
     }
 
     void OnGUI()
@@ -192,20 +301,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
                 "  |  " + points.Remaining + " LEFT");
         for (int i = 0; i < points.Count; i++)
         {
-            GlobalPosition p = points[i];
-            Vector3 screen;
-            if (DynamicMap.mapMaximized)
-            {
-                // Inverse of DynamicMap.GetCursorCoordinates, including zoom and pan.
-                Transform image = map.mapImage.transform;
-                screen = image.position + new Vector3(p.x, p.z, 0) *
-                    (900f * image.lossyScale.x / map.mapDimension);
-            }
-            else
-            {
-                screen = cam.WorldToScreenPoint(p.ToLocalPosition());
-                if (screen.z <= 0) continue;
-            }
+            Vector3 screen = Project(points[i], DynamicMap.mapMaximized, cam);
+            if (!DynamicMap.mapMaximized && screen.z <= 0) continue;
             GUI.color = points.Active == i ? Color.yellow : Color.cyan;
             float y = Screen.height - screen.y;
             GUI.DrawTexture(new Rect(screen.x-5,y-1,10,2), Texture2D.whiteTexture);

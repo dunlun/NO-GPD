@@ -16,6 +16,12 @@ internal sealed class Points<T>
         Remaining = Count;
         if (Count > 0) Active = 0;
     }
+    public void SelectOne(int index)
+    {
+        if (index < 0 || index >= Count) return;
+        Active = index;
+        Remaining = 1;
+    }
     public bool TryAssign(out T value)
     {
         value = default(T);
