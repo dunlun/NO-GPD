@@ -23,6 +23,32 @@ class Test
         Check(list.Count == 1 && list[0] == 40);
         list.Clear();
         Check(list.Count == 0 && list.Active == -1);
-        Console.WriteLine("Point list tests passed");
+        int point;
+        list.Begin();
+        Check(!list.TryAssign(out point));
+        list.Place(1, false);
+        list.Begin();
+        Check(list.TryAssign(out point) && point == 1 && list.Remaining == 0);
+        list.Place(2, true);
+        list.Place(3, true);
+        list.Begin();
+        for (int i = 1; i <= 3; i++)
+            Check(list.TryAssign(out point) && point == i && list.Remaining == 3-i);
+        Check(!list.TryAssign(out point) && list.Count == 3);
+        list.Begin();
+        list.Next();
+        Check(!list.TryAssign(out point));
+        list.Begin();
+        list.RemoveActive();
+        Check(!list.TryAssign(out point));
+        list.Begin();
+        list.Place(4, true);
+        Check(!list.TryAssign(out point));
+        list.Begin();
+        list.Clear();
+        Check(!list.TryAssign(out point));
+        Check(Compatibility.IsRevoker("FS-12 Revoker") && !Compatibility.IsRevoker("FS-20"));
+        Check(Compatibility.IsPab80("PAB-80LR") && !Compatibility.IsPab80("PAB-125"));
+        Console.WriteLine("Point list, queue and compatibility tests passed");
     }
 }
