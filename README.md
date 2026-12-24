@@ -1,4 +1,4 @@
-# NO-GPD 0.9.0
+# NO-GPD 0.9.1
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -149,6 +149,16 @@ This does not establish damage to an object. Lost bombs without a detonation
 callback have no result. Observation expires after five minutes per bomb.
 
 ## Single-player flight test
+
+For the T/A-30 Compass PAB-80LR regression, repeat the same single-point
+test with the combined profile. Check `PAB-80LR native point updates ready`
+at startup and `native distance` on each assigned release. The latter shows
+the initial fallback and refreshed horizontal distances. The game now
+refreshes its distance and time estimates for assigned PAB-80LRs without a
+unit lock. Deselecting the marker should leave the released shot tracked.
+Compare `glide refreshes`, `delta XYZ` (metres, Y vertical), and event type
+at detonation. The displayed distance is three-dimensional. A `Detonation`
+event alone does not establish a terrain impact or explain its cause.
 
 Place a marker over a friendly icon. Tap Select on it twice to check that
 the point toggles without picking up the unit. Repeat with a unit already

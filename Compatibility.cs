@@ -12,6 +12,14 @@ internal static class Compatibility
         return Normalize(code) == "AGM76" && Normalize(name) == "AGM76ATLATL";
     }
 
+    public static bool Pab80LR(string code, string name)
+    {
+        string id = Normalize(code);
+        if (id == "PAB80LR" || id == "PRECISIONAERIALBOMB80LONGRANGE") return true;
+        id = Normalize(name);
+        return id == "PAB80LR" || id == "PRECISIONAERIALBOMB80LONGRANGE";
+    }
+
     public static bool SupportsPoints(params string[] labels)
     {
         foreach (string label in labels)

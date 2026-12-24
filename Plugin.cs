@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.9.0")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.9.1")]
 public sealed partial class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -81,6 +81,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             InstallDisplays();
             InstallMarkers();
             InstallAtlatl();
+            InstallGlide();
             Logger.LogInfo("Native Select, target camera and single-player release hooks ready");
         }
         catch (System.Exception ex)
@@ -383,6 +384,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     static void AfterLocalStart(Missile __instance, MissileSeeker ___seeker, Unit ___target)
     {
         var self = instance;
+        if (self && self.watch.First != null) self.watch.ForgetLive(__instance);
         if (!self || !InSoloFlight() || !__instance || self.points.Remaining == 0 ||
             !self.aircraft || __instance.owner != self.aircraft) return;
         if (!self.salvo.Waiting || self.points.Revision != self.salvo.Revision)
@@ -445,7 +447,9 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             if (atlatl) AccessTools.Field(type, "aimPos").SetValue(seeker, destination);
             missile.SetAimpoint(destination, Vector3.zero);
         }
-        watch.Add(missile, number, destination, Time.time, atlatl);
+        bool glide = seeker is OpticalSeeker && Compatibility.Pab80LR(info.shortName, info.weaponName) &&
+            InitializeGlide((OpticalSeeker)seeker, number);
+        watch.Add(missile, number, destination, Time.time, atlatl, glide);
         salvo.Confirm();
         nextRelease = Time.time + salvoStation.WeaponInfo.fireInterval * 1.1f;
         releaseDeadline = nextRelease + 2f;
@@ -458,7 +462,8 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         if (!self || self.watch.First == null || !__instance || __instance.disabled || !InSoloFlight()) return;
         var shot = self.watch.End(__instance, Time.time);
         if (shot == null) return;
-        float distance = (__instance.transform.position.ToGlobalPosition() - shot.Point).magnitude;
+        var delta = __instance.transform.position.ToGlobalPosition() - shot.Point;
+        float distance = delta.magnitude;
         shot.Offset = distance;
         string kind = hitTerrain ? "Terrain" : hitArmor ? "Armor" : "Detonation";
         for (int i = self.results.Length - 1; i > 0; i--)
@@ -469,7 +474,8 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         self.results[0] = "G" + shot.Number.ToString("00") + "  " + kind + "  |  " +
             distance.ToString("0.0") + " m from point";
         self.resultExpiry[0] = Time.time + 8f;
-        self.Logger.LogInfo(self.results[0] + "; flight=" + (Time.time-shot.Started).ToString("F1") + "s");
+        self.Logger.LogInfo(self.results[0] + "; flight=" + (Time.time-shot.Started).ToString("F1") + "s" +
+            (shot.Glide ? "; glide refreshes=" + shot.Refreshes + "; delta XYZ=" + delta.ToString("F1") : ""));
     }
 
     // Override framing only inside our own call and only for an empty native list.

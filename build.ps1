@@ -116,6 +116,26 @@ try {
             if ($state.Fields.Name -notcontains $field) { throw "Missing $name field $field" }
         }
     }
+    $optical = $module.GetType('OpticalSeeker')
+    $send = $optical.Methods | Where-Object Name -eq SendTargetInfo
+    $calc = $optical.Methods | Where-Object Name -eq CalcDistAndTimeToTarget
+    $guard = @($send.Body.Instructions | Where-Object {
+        $_.Operand.Name -eq 'op_Inequality' -and $_.Previous.OpCode.Name -eq 'ldnull' -and
+        $_.Previous.Previous.Operand.FullName -eq 'Unit MissileSeeker::targetUnit' -and
+        $_.Next.OpCode.Name -like 'brfalse*'
+    })
+    if ($guard.Count -ne 1 -or $optical.Methods.FullName -notcontains 'System.Void OpticalSeeker::SlowChecks()' -or
+        $calc.FullName -ne 'System.Void OpticalSeeker::CalcDistAndTimeToTarget()' -or $calc.IsStatic -or
+        $module.GetType('MissileSeeker').Fields.FullName -notcontains 'Missile MissileSeeker::missile' -or
+        $optical.Fields.FullName -notcontains 'System.Single OpticalSeeker::targetDist') {
+        throw 'Optical point update API changed'
+    }
+    foreach ($field in 'targetDist','timeToTarget') {
+        if (!($calc.Body.Instructions | Where-Object {$_.OpCode.Name -eq 'stfld' -and $_.Operand.Name -eq $field})) {
+            throw "Optical seeker no longer updates $field"
+        }
+    }
+    Write-Host 'Verified native PAB-80LR distance, timing and point update hooks'
     $cruise = $module.GetType('OpticalSeekerCruiseMissile')
     $slow = $cruise.Methods | Where-Object Name -eq SlowChecks
     if (@($slow.Body.Instructions | Where-Object {$_.Operand.Name -eq 'op_Equality'}).Count -ne 1 -or
@@ -128,7 +148,7 @@ try {
 foreach ($name in $profiles.Keys) {
     $folder = (New-Item -ItemType Directory -Force "$out\$name").FullName
     $dll = "$folder\NO-GPD.dll"
-    & $compiler /nologo /noconfig /nostdlib /target:library "/define:$($profiles[$name])" "/out:$dll" @refs "$PSScriptRoot\Points.cs" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Profile.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs" "$PSScriptRoot\PointMonitor.cs" "$PSScriptRoot\Readout.cs" "$PSScriptRoot\PointList.cs" "$PSScriptRoot\NativeDisplay.cs" "$PSScriptRoot\NativeMarkers.cs"
+    & $compiler /nologo /noconfig /nostdlib /target:library "/define:$($profiles[$name])" "/out:$dll" @refs "$PSScriptRoot\Points.cs" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Profile.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs" "$PSScriptRoot\PointMonitor.cs" "$PSScriptRoot\Readout.cs" "$PSScriptRoot\PointList.cs" "$PSScriptRoot\NativeDisplay.cs" "$PSScriptRoot\NativeMarkers.cs" "$PSScriptRoot\Glide.cs"
     if ($LASTEXITCODE) { throw "Plugin build failed: $name" }
 
     # Verify the compiled plugin without launching Unity or loading either add-on.
