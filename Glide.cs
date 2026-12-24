@@ -8,6 +8,7 @@ public sealed partial class GroundPointDesignator
 {
     Action<OpticalSeeker> refreshGlide;
     System.Reflection.FieldInfo glideDistance;
+    bool laserTimingReady;
 
     void InstallGlide()
     {
@@ -20,12 +21,20 @@ public sealed partial class GroundPointDesignator
             harmony.Patch(AccessTools.DeclaredMethod(type, "SlowChecks"), prefix: Hook("RefreshGlidePoint"));
             harmony.Patch(AccessTools.DeclaredMethod(type, "SendTargetInfo"), transpiler: Hook("GlidePointCheck"));
             refreshGlide = calculate;
-            Logger.LogInfo("PAB-80LR native point updates ready");
+            Logger.LogInfo("Optical native point updates ready");
         }
-        catch (Exception ex) { Logger.LogWarning("PAB-80LR point updates unavailable: " + ex); }
+        catch (Exception ex) { Logger.LogWarning("Optical point updates unavailable: " + ex); }
+        try
+        {
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(LaserSeeker), "SendTargetInfo"),
+                transpiler: Hook("GlidePointCheck"));
+            laserTimingReady = true;
+            Logger.LogInfo("Laser native point timing ready");
+        }
+        catch (Exception ex) { Logger.LogWarning("Laser point timing unavailable: " + ex); }
     }
 
-    bool InitializeGlide(OpticalSeeker seeker, int number)
+    bool InitializeGlide(OpticalSeeker seeker, int number, string code)
     {
         if (refreshGlide == null) return false;
         try
@@ -34,13 +43,13 @@ public sealed partial class GroundPointDesignator
             float previous = (float)glideDistance.GetValue(seeker);
             refreshGlide(seeker);
             float current = (float)glideDistance.GetValue(seeker);
-            Logger.LogInfo("PAB-80LR G" + number.ToString("00") + " native distance " +
+            Logger.LogInfo(code + " G" + number.ToString("00") + " native distance " +
                 previous.ToString("F1") + " -> " + current.ToString("F1") + " m");
             return true;
         }
         catch (Exception ex)
         {
-            Logger.LogWarning("PAB-80LR point initialization: " + ex);
+            Logger.LogWarning(code + " point initialization: " + ex);
             return false;
         }
     }
@@ -62,14 +71,15 @@ public sealed partial class GroundPointDesignator
         catch (Exception ex)
         {
             shot.Glide = false;
-            self.Logger.LogWarning("PAB-80LR point refresh disabled for G" + shot.Number + ": " + ex);
+            self.Logger.LogWarning("Optical point refresh disabled for G" + shot.Number + ": " + ex);
         }
     }
 
-    // Only the unit-presence test guarding the native loft block accepts a
-    // tracked point. Do not change optical acquisition or create dummy units.
-    static IEnumerable<CodeInstruction> GlidePointCheck(IEnumerable<CodeInstruction> instructions)
+    // Only the timing block accepts a tracked point. Never simulate a unit
+    // lock or alter the laser seeker's position error.
+    static IEnumerable<CodeInstruction> GlidePointCheck(IEnumerable<CodeInstruction> instructions, System.Reflection.MethodBase original)
     {
+        bool laser = original.DeclaringType == typeof(LaserSeeker);
         var code = new List<CodeInstruction>(instructions);
         var target = AccessTools.Field(typeof(MissileSeeker), "targetUnit");
         var present = AccessTools.Method(typeof(UnityEngine.Object), "op_Inequality");
@@ -82,9 +92,15 @@ public sealed partial class GroundPointDesignator
             matches++;
             yield return new CodeInstruction(OpCodes.Ldarg_0);
             yield return new CodeInstruction(OpCodes.Ldfld, AccessTools.Field(typeof(MissileSeeker), "missile"));
-            yield return new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(GroundPointDesignator), "HasGlideTarget"));
+            yield return new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(GroundPointDesignator),
+                laser ? "HasLaserPoint" : "HasGlideTarget"));
         }
-        if (matches != 1) throw new InvalidOperationException("Unexpected OpticalSeeker target test");
+        if (matches != 1) throw new InvalidOperationException("Unexpected target test in " + original);
+    }
+
+    static bool HasLaserPoint(bool native, Missile missile)
+    {
+        return native || (instance && instance.watch.First != null && InSoloFlight() && instance.watch.Laser(missile));
     }
 
     static bool HasGlideTarget(bool native, Missile missile)

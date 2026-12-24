@@ -1,4 +1,4 @@
-# NO-GPD 0.9.1
+# NO-GPD 0.9.2
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -88,7 +88,8 @@ Additional individually launched weapons are detected by optical or laser
 seeker on the HUD projectile prefab, with launcher definitions as a fallback.
 Aryx profiles also recognize AryxInertialSeeker
 with the expected position fields. These extensions need flight tests.
-Guns and nuclear weapons are excluded.
+Guns, nuclear weapons, tanks and standalone submunition entries are excluded.
+See [the weapon audit](WEAPONS.md) for the installed prefab inventory and limitations.
 Aryx builds include experimental AGM-76 Atlatl support. Assigned Atlatls
 use the game's terrain waypoints followed by a fixed-point final approach.
 No spotted unit is created. The point association expires with the flight
@@ -151,12 +152,12 @@ callback have no result. Observation expires after five minutes per bomb.
 ## Single-player flight test
 
 For the T/A-30 Compass PAB-80LR regression, repeat the same single-point
-test with the combined profile. Check `PAB-80LR native point updates ready`
+test with the combined profile. Check `Optical native point updates ready`
 at startup and `native distance` on each assigned release. The latter shows
 the initial fallback and refreshed horizontal distances. The game now
 refreshes its distance and time estimates for assigned PAB-80LRs without a
 unit lock. Deselecting the marker should leave the released shot tracked.
-Compare `glide refreshes`, `delta XYZ` (metres, Y vertical), and event type
+Compare `optical refreshes`, `delta XYZ` (metres, Y vertical), and event type
 at detonation. The displayed distance is three-dimensional. A `Detonation`
 event alone does not establish a terrain impact or explain its cause.
 

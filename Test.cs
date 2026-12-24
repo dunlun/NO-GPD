@@ -105,10 +105,18 @@ class Test
         groups.Clear();
         Check(groups.Label(2,3) == null);
         Check(Compatibility.SupportsPoints("PAB-80LR") && Compatibility.SupportsPoints("PAB-125"));
-        Check(Compatibility.Pab80LR("PAB-80LR", "bomb_glide1"));
-        Check(Compatibility.Pab80LR(null, "Precision Aerial Bomb 80 Long Range"));
-        Check(!Compatibility.Pab80LR("PAB-250LR", "PAB-250LR"));
-        Check(!Compatibility.Pab80LR("AGM-48", null));
+        foreach (string code in new[]{"PAB-80LR","PAB-250LR","GBM-500LR","AGM-48","AGM-68",
+            "Eyeball Mk.II","ATP-1","Tusko-B","AT-145","AGM-27","PGM-400LR","P3KLR"})
+            Check(Compatibility.OpticalTiming(code,null) && !Compatibility.LaserTiming(code));
+        Check(Compatibility.OpticalTiming(null,"Precision Aerial Bomb 80 Long Range"));
+        foreach (string code in new[]{"AGR-18","AGR-24","AGR-37"})
+            Check(Compatibility.LaserTiming(code) && !Compatibility.OpticalTiming(code,null));
+        foreach (string code in new[]{"PAB-125","PAB-125HD","PAB-250","CBO-400","GPO-500",
+            "GPO-2P","DEMO BOMB","AGM-76","HSM-750","AGM-111","ARAD-45","AIR-2","Tusko_N","HSM-N"})
+            Check(!Compatibility.OpticalTiming(code,null) && !Compatibility.LaserTiming(code));
+        foreach (string code in new[]{"GS25","TIOD","ASD-16","TNK","???"})
+            Check(Compatibility.ExcludedPayload(code) && !Compatibility.OpticalTiming(code,null));
+        Check(!Compatibility.ExcludedPayload("PAB-80LR"));
         Check(Compatibility.SupportsPoints("AGR-24") && !Compatibility.SupportsPoints("AAM-29"));
         Check(Compatibility.SupportsPoints("AGM-48") && Compatibility.SupportsPoints("agm_48"));
         Check(Compatibility.Atlatl("AGM-76", "AGM-76 Atlatl"));
@@ -153,7 +161,7 @@ class Test
         Check(watch.First == null);
         watch.Add(first, 3, 300, 314, glide:true);
         watch.Add(second, 4, 400, 315, glide:true);
-        Check(watch.Glide(first).Point == 300 && watch.Glide(second).Point == 400);
+        Check(watch.Glide(first).Point == 300 && watch.Glide(second).Point == 400 && !watch.Laser(first));
         Check(watch.Glide(new object()) == null && watch.Cruise(first) == null);
         watch.Glide(first).Refreshes++;
         Check(watch.End(first, 317).Refreshes == 1 && watch.Glide(first) == null);
@@ -165,6 +173,13 @@ class Test
         watch.Add(first, 6, 600, 321, glide:true);
         watch.Expire(622, m => false);
         Check(watch.Glide(first) == null);
+        watch.Add(first, 7, 700, 623, laser:true);
+        Check(watch.Laser(first) && !watch.Laser(second) && watch.Glide(first) == null);
+        watch.End(first,624);
+        Check(!watch.Laser(first));
+        watch.Add(first, 8, 800, 625, laser:true);
+        watch.ForgetLive(first);
+        Check(!watch.Laser(first));
         Check(Readout.Eta(605, 10) == "01:01" && Readout.Eta(500, -2) == "--:--");
         Check(Readout.Eta(200, 0) == "--:--" && Readout.Eta(36000, 5) == "--:--");
         Check(Readout.Bearing(-1, 0) == "270\u00b0" && Readout.Bearing(0, 1) == "000\u00b0");

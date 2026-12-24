@@ -135,7 +135,23 @@ try {
             throw "Optical seeker no longer updates $field"
         }
     }
-    Write-Host 'Verified native PAB-80LR distance, timing and point update hooks'
+    $laser = $module.GetType('LaserSeeker').Methods | Where-Object Name -eq SendTargetInfo
+    $laserGuard = @($laser.Body.Instructions | Where-Object {
+        $_.Operand.Name -eq 'op_Inequality' -and $_.Previous.OpCode.Name -eq 'ldnull' -and
+        $_.Previous.Previous.Operand.FullName -eq 'Unit MissileSeeker::targetUnit' -and
+        $_.Next.OpCode.Name -like 'brfalse*'
+    })
+    if ($laserGuard.Count -ne 1) { throw 'Laser seeker point check changed' }
+    foreach ($field in 'targetDist','timeToTarget') {
+        if (!($laser.Body.Instructions | Where-Object {
+            $_.Offset -gt $laserGuard[0].Offset -and $_.Offset -lt $laserGuard[0].Next.Operand.Offset -and
+            $_.OpCode.Name -eq 'stfld' -and $_.Operand.Name -eq $field
+        })) { throw "Laser timing block changed: $field" }
+    }
+    $bomb = $module.GetType('OpticalSeekerBomb').Methods | Where-Object Name -eq SlowChecks
+    if ($bomb.Body.Instructions.Operand.Name -notcontains 'knownPos' -or
+        $bomb.Body.Instructions.Operand.Name -notcontains 'timeToTarget') {throw 'Bomb timing changed'}
+    Write-Host 'Verified optical, laser and conventional bomb timing paths'
     $cruise = $module.GetType('OpticalSeekerCruiseMissile')
     $slow = $cruise.Methods | Where-Object Name -eq SlowChecks
     if (@($slow.Body.Instructions | Where-Object {$_.Operand.Name -eq 'op_Equality'}).Count -ne 1 -or

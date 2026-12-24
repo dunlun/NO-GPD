@@ -11,7 +11,7 @@ internal sealed class ImpactWatch<T, P> where T : class
         public P Point;
         public float Started, Expires;
         public bool Ended;
-        public bool Atlatl, Terminal, Glide;
+        public bool Atlatl, Terminal, Glide, Laser;
         public int Refreshes;
         public float Offset;
     }
@@ -42,15 +42,21 @@ internal sealed class ImpactWatch<T, P> where T : class
             if (shot.Glide && !shot.Ended && ReferenceEquals(shot.Object, obj)) return shot;
         return null;
     }
+    public bool Laser(T obj)
+    {
+        foreach (Shot shot in shots)
+            if (shot.Laser && !shot.Ended && ReferenceEquals(shot.Object, obj)) return true;
+        return false;
+    }
     // A pooled projectile can begin a new flight before the next cleanup pass.
     public void ForgetLive(T obj)
     {
         for (int i = shots.Count-1; i >= 0; i--)
             if (!shots[i].Ended && ReferenceEquals(shots[i].Object, obj)) shots.RemoveAt(i);
     }
-    public void Add(T obj, int number, P point, float now, bool atlatl = false, bool glide = false)
+    public void Add(T obj, int number, P point, float now, bool atlatl = false, bool glide = false, bool laser = false)
     {
-        shots.Add(new Shot { Object = obj, Number = number, Point = point, Started = now, Expires = now + 300f, Atlatl = atlatl, Glide = glide });
+        shots.Add(new Shot { Object = obj, Number = number, Point = point, Started = now, Expires = now + 300f, Atlatl = atlatl, Glide = glide, Laser = laser });
     }
     public Shot End(T obj, float now)
     {
