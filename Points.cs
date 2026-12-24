@@ -24,7 +24,16 @@ internal sealed class Points<T>
     public int ResolveTap(int pressed, int released)
     {
         int id = pressed > 0 ? pressed : released;
-        return items.FindIndex(marker => marker.Id == id);
+        if (id > 0)
+            for (int i = 0; i < items.Count; i++)
+                if (items[i].Id == id) return i;
+        return -1;
+    }
+    public static bool WithinRadius(float[] distancesSquared, float radius)
+    {
+        foreach (float d in distancesSquared)
+            if (d <= radius * radius) return true;
+        return false;
     }
     public bool Selected(int index) { return items[index].Selected; }
     public T Selection(int index) { return selected[index].Value; }

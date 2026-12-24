@@ -71,7 +71,8 @@ try {
         $missile.Fields.FullName -notcontains 'MissileSeeker Missile::seeker' -or
         $missile.Fields.FullName -notcontains 'Unit Missile::target' -or
         $select.Parameters[0].Name -ne 'paint' -or
-        $hud.Methods.Name -notcontains 'DeselectLast' -or $hud.Methods.Name -notcontains 'DeselectAll' -or
+        $hud.Methods.Name -notcontains 'DeselectLast' -or
+        $hud.Methods.FullName -notcontains 'System.Void CombatHUD::DeselectAll(System.Boolean)' -or
         $module.GetType('DynamicMap').Methods.Name -notcontains 'SelectFromMap') {
         throw 'Game API changed; review the Harmony hooks.'
     }

@@ -1,4 +1,4 @@
-# NO-GPD 0.8.1
+# NO-GPD 0.8.2
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -23,8 +23,10 @@ use the game's map and camera APIs. In-game compatibility remains unverified.
 
 Press `G` (configurable as `Keys.Place`) once per marker on the enlarged map
 or at the cockpit reticle. New markers appear as hollow squares.
-In single-player with no native targets, tap the game's **Select**
-binding over a marker to toggle its selection. Empty ground is ignored.
+In single-player, tap the game's **Select** binding over a marker to toggle
+it. A direct hit takes priority over nearby units (including friendlies) in
+the cockpit and on the enlarged map. Selecting a point clears any selected
+units. Outside the marker hit area a tap goes to the game as usual.
 Taps prefer the closest marker at button-down, falling back to release
 if the initial press missed. The hit radius scales with display height.
 Hold **Select** to add nearby points once at the game's hold threshold.
@@ -40,7 +42,7 @@ The legacy HUD uses the same sprite on UI images. As with unit targets, the
 game's target-info field labels the first selection only, with the ID above
 and distance below. Unselected squares stay hollow. Map labels use the
 target marker's name and range fonts when available.
-Native unit targets take priority. With only point targets selected, tap the
+Selecting a unit clears the point selection. With point targets selected, tap the
 game's Unselect (`Cancel`) binding to drop the last selection or hold it to
 drop all selections. Both actions retain the markers for later use.
 
@@ -87,7 +89,7 @@ For stations using the standard or physical bombing sight, select a point
 to use the game's alignment bar, release cues, REL and ToF automatically.
 The game controls cue visibility and timing. Multiple points feed their
 average position to the sight; each round still gets its own destination.
-Unit selections take priority. There is no separate LOFT toggle or overlay.
+The sight uses the current selection. There is no separate LOFT toggle or overlay.
 The former interface is archived at Git tag `archive/custom-loft-v0.7.3`.
 
 The sight caches the selection center in global coordinates until selection
@@ -136,6 +138,12 @@ This does not establish damage to an object. Lost bombs without a detonation
 callback have no result. Observation expires after five minutes per bomb.
 
 ## Single-player flight test
+
+Place a marker over a friendly icon. Tap Select on it twice to check that
+the point toggles without picking up the unit. Repeat with a unit already
+selected, then hold Select over the point and release. Verify that only
+points remain. Test both cockpit and enlarged map, then select a unit away
+from the marker to check normal unit selection.
 
 With PAB-125 selected, compare a vanilla target and a nearby custom point.
 Check the native alignment bar, REL and ToF, then deselect to restore the

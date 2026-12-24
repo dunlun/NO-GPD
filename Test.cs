@@ -73,10 +73,15 @@ class Test
         foreach (int value in new int[]{10,20,30,40,50}) list.Place(value);
         list.Toggle(2);
         float[] distances = { 0, 10000, 25, 10001, float.PositiveInfinity };
+        Check(Points<int>.WithinRadius(new float[]{10000},100));
+        Check(!Points<int>.WithinRadius(new float[]{10001,float.PositiveInfinity},100));
+        Check(!Points<int>.WithinRadius(new float[0],100));
+        Check(list.ResolveTap(-1,-1) == -1);
         Check(list.SelectNearby(distances,100) == 2 && list.Remaining == 3);
         Check(list.Selection(0) == 30 && list.Selection(1) == 10 && list.Selection(2) == 20);
         int afterHold = list.Revision;
         Check(list.SelectNearby(distances,100) == 0 && list.Revision == afterHold);
+        Check(Points<int>.WithinRadius(distances,100));
         var many = new Points<int>();
         for (int i = 0; i < 512; i++) many.Place(i);
         Check(many.SelectNearby(new float[512], 100) == 512);

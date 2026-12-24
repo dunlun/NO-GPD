@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.8.1")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.8.2")]
 public sealed partial class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -24,7 +24,8 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     Aircraft aircraft;
     string notice;
     float expiry;
-    bool heldSelect;
+    enum SelectOwner { None, Points, Vanilla }
+    SelectOwner heldSelect;
     bool mapPress;
     Vector3 mapCursor;
     ConfigEntry<float> batchRadius;
@@ -57,9 +58,9 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             harmony.Patch(AccessTools.DeclaredMethod(typeof(Missile), "LocalStart"),
                 postfix: Hook("AfterLocalStart"));
             harmony.Patch(AccessTools.Method(typeof(CombatHUD), "TargetSelect"),
-                prefix: Hook("BeforeSelect"), postfix: Hook("AfterCockpitSelect"));
+                prefix: Hook("BeforeCockpitSelect"), postfix: Hook("AfterUnitSelect"));
             harmony.Patch(AccessTools.Method(typeof(DynamicMap), "SelectFromMap"),
-                prefix: Hook("BeforeSelect"), postfix: Hook("AfterMapSelect"));
+                prefix: Hook("BeforeMapSelect"), postfix: Hook("AfterUnitSelect"));
             harmony.Patch(AccessTools.Method(typeof(CombatHUD), "DeselectAll"),
                 postfix: Hook("CancelSelection"));
             harmony.Patch(AccessTools.Method(typeof(CombatHUD), "DeselectLast"),
@@ -85,9 +86,9 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         return new HarmonyMethod(typeof(GroundPointDesignator), method);
     }
 
-    static void BeforeSelect(out bool __state)
+    static void AfterUnitSelect()
     {
-        __state = CombatHUD.i && !CombatHUD.i.HasTargets;
+        if (instance && CombatHUD.i && CombatHUD.i.HasTargets) instance.points.Cancel();
     }
 
     static void CancelSelection()
@@ -125,33 +126,47 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     {
         var input = GameManager.playerInput;
         if (!aircraft || !InSoloFlight() || input == null || !input.GetButtonDown("Select")) return;
-        heldSelect = false;
         if (DynamicMap.mapMaximized) return;
+        heldSelect = SelectOwner.None;
         pressedId = -1;
-        if (!CombatHUD.i || CombatHUD.i.HasTargets || TextFocused()) return;
+        if (!CombatHUD.i || points.Count == 0 || TextFocused()) return;
         var cam = Cockpit();
         if (cam) pressedId = NearestId(false, cam, Sight(), null);
     }
 
-    static void AfterCockpitSelect(bool paint, bool __state)
+    static bool BeforeCockpitSelect(bool paint)
     {
-        if (!instance) return;
-        bool held = instance.heldSelect;
-        instance.heldSelect = paint;
-        if (CombatHUD.i && CombatHUD.i.HasTargets) { instance.points.Cancel(); return; }
-        if (held || DynamicMap.mapMaximized || instance.mapPress) return;
-        instance.SelectGround(__state, false, paint, instance.Sight());
+        var self = instance;
+        if (!self || !InSoloFlight()) return true;
+        // CombatHUD also issues a tap on release after a hold or map press.
+        if (self.heldSelect != SelectOwner.None)
+        {
+            bool vanilla = self.heldSelect == SelectOwner.Vanilla;
+            if (!paint) self.heldSelect = SelectOwner.None;
+            return vanilla;
+        }
+        if (DynamicMap.mapMaximized || self.mapPress || self.points.Count == 0) return true;
+        bool handled = self.SelectGround(false, paint, self.Sight());
+        if (paint) self.heldSelect = handled ? SelectOwner.Points : SelectOwner.Vanilla;
+        self.pressedId = -1;
+        return !handled;
     }
 
-    static void AfterMapSelect(bool __state)
+    static bool BeforeMapSelect()
     {
-        if (!instance || !DynamicMap.mapMaximized) return;
-        if (CombatHUD.i && CombatHUD.i.HasTargets) { instance.points.Cancel(); return; }
-        instance.mapPress = __state && InSoloFlight() && DynamicMap.i &&
-            DynamicMap.i.IsCursorInMapRectangle() && !TextFocused();
-        instance.mapCursor = Input.mousePosition;
-        instance.pressedId = instance.mapPress && DynamicMap.i.mapImage && DynamicMap.i.mapDimension > 0
-            ? instance.NearestId(true, null, instance.mapCursor, null) : -1;
+        var self = instance;
+        if (!self || !DynamicMap.mapMaximized || !InSoloFlight()) return true;
+        self.heldSelect = SelectOwner.None;
+        self.mapPress = false;
+        if (!self.aircraft || self.aircraft.disabled || !CombatHUD.i || self.points.Count == 0 ||
+            !DynamicMap.i || !DynamicMap.i.mapImage || DynamicMap.i.mapDimension <= 0 ||
+            !DynamicMap.i.IsCursorInMapRectangle() || Time.timeScale <= 0 || TextFocused()) return true;
+        self.mapCursor = Input.mousePosition;
+        self.pressedId = self.NearestId(true, null, self.mapCursor, null);
+        bool hit = self.pressedId > 0;
+        self.heldSelect = hit ? SelectOwner.Points : SelectOwner.Vanilla;
+        self.mapPress = hit || !CombatHUD.i.HasTargets;
+        return !hit;
     }
 
     void ReadMapSelect()
@@ -168,32 +183,36 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         bool released = input.GetButtonUp("Select");
         if (!batch && !released && input.GetButton("Select")) return;
         mapPress = false;
-        if (batch || released) SelectGround(true, true, batch, batch ? Input.mousePosition : mapCursor);
+        if ((batch || released) && (pressedId > 0 || (CombatHUD.i && !CombatHUD.i.HasTargets)))
+            SelectGround(true, batch, batch ? Input.mousePosition : mapCursor);
+        pressedId = -1;
     }
 
-    void SelectGround(bool wasEmpty, bool map, bool batch, Vector3 cursor)
+    bool SelectGround(bool map, bool batch, Vector3 cursor)
     {
-        if (CombatHUD.i && CombatHUD.i.HasTargets) { points.Cancel(); return; }
         if (!InSoloFlight() || !aircraft || aircraft.disabled || !DynamicMap.i || !CombatHUD.i ||
-            Time.timeScale <= 0 || !wasEmpty || TextFocused()) return;
-        if (points.Count == 0) return;
+            Time.timeScale <= 0 || TextFocused() || points.Count == 0) return false;
         Camera camera = Cockpit();
         if (map ? (!DynamicMap.i.mapImage || DynamicMap.i.mapDimension <= 0 ||
-            !DynamicMap.i.IsCursorInMapRectangle()) : !camera) return;
+            !DynamicMap.i.IsCursorInMapRectangle()) : !camera) return false;
         float[] distances = batch ? new float[points.Count] : null;
         int id = NearestId(map, camera, cursor, distances);
         if (batch)
         {
-            int added = points.SelectNearby(distances, Mathf.Clamp(batchRadius.Value, 16, 300));
+            float radius = Mathf.Clamp(batchRadius.Value, 16, 300);
+            if (!Points<GlobalPosition>.WithinRadius(distances, radius)) return false;
+            if (CombatHUD.i.HasTargets) CombatHUD.i.DeselectAll(false);
+            int added = points.SelectNearby(distances, radius);
             if (added > 0) Notify("Added " + added + " / " + points.Remaining + " selected");
-            return;
+            return true;
         }
         int nearest = points.ResolveTap(pressedId, id);
-        pressedId = -1;
-        if (nearest < 0) return;
+        if (nearest < 0) return false;
+        if (CombatHUD.i.HasTargets) CombatHUD.i.DeselectAll(false);
         points.Toggle(nearest);
         Notify((points.Selected(nearest) ? "Selected G" : "Deselected G") +
             points.Number(nearest).ToString("00"));
+        return true;
     }
 
     int NearestId(bool map, Camera camera, Vector3 cursor, float[] distances)
@@ -590,7 +609,8 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         if (!ReferenceEquals(current, aircraft))
         {
             cameraLabel = null;
-            mapPress = heldSelect = false;
+            mapPress = false;
+            heldSelect = SelectOwner.None;
             pressedId = -1;
             salvo.Stop();
             salvo.ReleaseButton();
