@@ -1,4 +1,36 @@
 using System;
+using System.Collections.Generic;
+
+// Group only the captions. Hit testing and every square stay at the real point.
+internal sealed class CaptionGroups
+{
+    struct Group
+    {
+        public float X, Y;
+        public int Index, Count;
+    }
+    readonly List<Group> groups = new List<Group>();
+    public void Clear() { groups.Clear(); }
+    public void Add(int index, float x, float y, float scale)
+    {
+        for (int i = 0; i < groups.Count; i++)
+        {
+            Group g = groups[i];
+            if (Math.Abs(x-g.X) >= 70*scale || Math.Abs(y-g.Y) >= 64*scale) continue;
+            g.Count++;
+            groups[i] = g;
+            return;
+        }
+        groups.Add(new Group { Index=index, X=x, Y=y, Count=1 });
+    }
+    public string Label(int index, int number)
+    {
+        foreach (Group g in groups)
+            if (g.Index == index)
+                return "G" + number.ToString("00") + (g.Count > 1 ? " +" + (g.Count-1) : "");
+        return null;
+    }
+}
 
 // Vanilla centers its camera on the extrema. Use the diagonal for padding
 // so oblique groups and changes of elevation also fit inside the frame.

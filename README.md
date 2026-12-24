@@ -1,7 +1,7 @@
-# NO-GPD 0.5.0
+# NO-GPD 0.6.0
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
-Experimental single-player FS-12 point delivery. Multiplayer
+Experimental single-player point delivery. Multiplayer
 is markers only; there is no server plugin or point synchronization yet.
 
 ## Choose one client build
@@ -23,8 +23,15 @@ use the game's map and camera APIs. In-game compatibility remains unverified.
 
 Press `G` (configurable as `Keys.Place`) once per marker on the enlarged map
 or at the cockpit reticle. New markers appear as hollow squares.
-In a single-player FS-12 with no native targets, tap the game's **Select**
+In single-player with no native targets, tap the game's **Select**
 binding over a marker to toggle its selection. Empty ground is ignored.
+Hold **Select** to add nearby points once at the game's hold threshold.
+The radius around the map pointer or cockpit reticle defaults to 100 screen
+pixels (`Selection.HoldRadius`, 16–300). Existing selections keep their order;
+new points follow in placement order. Zoom in to narrow the area on the map.
+Overlapping captions collapse to e.g. `G01 +2`. The range belongs to G01;
+the count reflects nearby captions, not the number selected. Squares stay
+at their actual locations. Check the TGT page for individual selections.
 Selected markers use pale green crossed squares with ID above and range below.
 The cockpit uses the game's target-info font and spacing. Map labels use the
 target marker's name and range fonts when available.
@@ -53,10 +60,16 @@ Markers and selections remain after release. Unselect to keep a hollow
 marker, or delete it with Backspace. Changes to the selection, switching
 stations or losing readiness for too long stop the remaining releases.
 
-Start with PAB-80LR. PAB-125, PAB-250, PAB-250LR, AGR-24 and AGM-68 are
-experimental; actual weapon names, release modes and seekers can vary by mod.
-Only non-nuclear, individually launched optical or laser weapons on this list
-are handled. Other weapons retain their normal firing behavior.
+The FS-12 restriction has been removed. Other player aircraft, including
+helicopters, are experimental. Camera features require a compatible target
+camera and gear-up state. Previous FS-12 flights confirmed PAB-80LR,
+PAB-125 and PAB-250 impacts and PAB-250LR assignment. AGR-24 and AGM-68
+remain unverified.
+
+Additional individually launched bombs are detected by optical or laser
+seeker on every mount. Aryx profiles also recognize AryxInertialSeeker
+with the expected position fields. These extensions need flight tests.
+Guns and nuclear weapons are excluded.
 
 ## Target camera and impact checks
 
@@ -96,6 +109,9 @@ callback have no result. Observation expires after five minutes per bomb.
    Both remain selected; G03 stays hollow. Holding Fire should not repeat.
 6. After release, unselect all and verify that all three markers remain.
    Select just G03 and check that one press releases only one round.
+7. Clear selections. Zoom so G01 and G02 sit within 100 pixels of the
+   pointer and G03 is farther away. Hold Select, then release. Verify two
+   entries, repeat the hold and check for duplicates. Repeat in the cockpit.
 
 If assignment fails, check BepInEx for `Native Select, target camera and single-player release hooks ready`
 or `Local release`. Confirm release without native

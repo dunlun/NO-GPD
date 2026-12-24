@@ -7,16 +7,6 @@ internal static class Compatibility
         return (value ?? "").Replace("-", "").Replace(" ", "").Replace("_", "").ToUpperInvariant();
     }
 
-    public static bool IsRevoker(params string[] labels)
-    {
-        foreach (string label in labels)
-        {
-            string id = Normalize(label);
-            if (id == "FS12" || id == "FS12REVOKER" || id == "REVOKER") return true;
-        }
-        return false;
-    }
-
     public static bool SupportsPoints(params string[] labels)
     {
         foreach (string label in labels)

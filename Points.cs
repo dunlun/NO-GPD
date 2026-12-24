@@ -37,6 +37,19 @@ internal sealed class Points<T>
         if (!selected.Remove(items[index])) selected.Add(items[index]);
     }
 
+    // Holding Select adds points in placement order, without toggling prior selections.
+    public int SelectNearby(float[] distancesSquared, float radius)
+    {
+        int added = 0;
+        for (int i = 0; i < Count; i++)
+        {
+            if (distancesSquared[i] > radius * radius || Selected(i)) continue;
+            Toggle(i);
+            added++;
+        }
+        return added;
+    }
+
     public void Cancel() { if (Remaining > 0) Revision++; selected.Clear(); }
     public bool DeselectNumber(int number)
     {

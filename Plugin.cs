@@ -9,12 +9,13 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.5.0")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.6.0")]
 public sealed class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
     readonly Salvo salvo = new Salvo();
     WeaponStation salvoStation;
+    WeaponInfo salvoInfo;
     float nextRelease, releaseDeadline;
     bool continuing;
     ConfigEntry<KeyCode> place, cycle, remove;
@@ -24,6 +25,9 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
     string notice;
     float expiry;
     bool heldSelect;
+    bool mapPress;
+    Vector3 mapCursor;
+    ConfigEntry<float> batchRadius;
     int nativeCancelFrame = -1;
     readonly ImpactWatch<Missile, GlobalPosition> watch = new ImpactWatch<Missile, GlobalPosition>();
     TargetCam directing;
@@ -44,6 +48,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         place = Config.Bind("Keys", "Place", KeyCode.G, "Place one unselected marker per press.");
         cycle = Config.Bind("Keys", "Cycle", KeyCode.RightBracket, "Cancel selection and focus next marker for editing.");
         remove = Config.Bind("Keys", "Remove", KeyCode.Backspace, "Ctrl to clear all.");
+        batchRadius = Config.Bind("Selection", "HoldRadius", 100f, "Radius in screen pixels for holding Select (16-300).");
         try
         {
             harmony = new Harmony("local.no.gpd");
@@ -118,36 +123,69 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         if (!instance) return;
         bool held = instance.heldSelect;
         instance.heldSelect = paint;
-        if (paint || held || DynamicMap.mapMaximized) return;
-        instance.SelectGround(__state, false);
+        if (CombatHUD.i && CombatHUD.i.HasTargets) { instance.points.Cancel(); return; }
+        if (held || DynamicMap.mapMaximized || instance.mapPress) return;
+        instance.SelectGround(__state, false, paint, instance.Sight());
     }
 
     static void AfterMapSelect(bool __state)
     {
-        if (instance && DynamicMap.mapMaximized) instance.SelectGround(__state, true);
+        if (!instance || !DynamicMap.mapMaximized) return;
+        if (CombatHUD.i && CombatHUD.i.HasTargets) { instance.points.Cancel(); return; }
+        instance.mapPress = __state && InSoloFlight() && DynamicMap.i &&
+            DynamicMap.i.IsCursorInMapRectangle() && !TextFocused();
+        instance.mapCursor = Input.mousePosition;
     }
 
-    void SelectGround(bool wasEmpty, bool map)
+    void ReadMapSelect()
+    {
+        if (!mapPress) return;
+        var input = GameManager.playerInput;
+        if (!DynamicMap.mapMaximized || !InSoloFlight() || input == null || TextFocused() ||
+            nativeCancelFrame == Time.frameCount)
+        {
+            mapPress = false;
+            return;
+        }
+        bool batch = input.GetButtonTimedPressDown("Select", PlayerSettings.pressDelay);
+        bool released = input.GetButtonUp("Select");
+        if (!batch && !released && input.GetButton("Select")) return;
+        mapPress = false;
+        if (batch || released) SelectGround(true, true, batch, batch ? Input.mousePosition : mapCursor);
+    }
+
+    void SelectGround(bool wasEmpty, bool map, bool batch, Vector3 cursor)
     {
         if (CombatHUD.i && CombatHUD.i.HasTargets) { points.Cancel(); return; }
         if (!InSoloFlight() || !aircraft || aircraft.disabled || !DynamicMap.i || !CombatHUD.i ||
             Time.timeScale <= 0 || !wasEmpty || TextFocused()) return;
-        var def = aircraft.definition;
-        if (!def || !Compatibility.IsRevoker(def.code, def.unitName, aircraft.unitName)) return;
+        if (points.Count == 0) return;
         Camera camera = Cockpit();
         if (map ? (!DynamicMap.i.mapImage || DynamicMap.i.mapDimension <= 0 ||
             !DynamicMap.i.IsCursorInMapRectangle()) : !camera) return;
-        Vector3 cursor = map ? Input.mousePosition : Sight();
+        float[] distances = batch ? new float[points.Count] : null;
         int nearest = -1;
         float distance = 16f * 16f;
         for (int i = 0; i < points.Count; i++)
         {
             Vector3 marker = Project(points[i], map, camera);
-            if (!map && marker.z <= 0) continue;
+            if ((!map && marker.z <= 0) || marker.x < 0 || marker.y < 0 ||
+                marker.x > Screen.width || marker.y > Screen.height)
+            {
+                if (batch) distances[i] = float.PositiveInfinity;
+                continue;
+            }
             float d = ((Vector2)(marker - cursor)).sqrMagnitude;
+            if (batch) distances[i] = d;
             if (d >= distance) continue;
             nearest = i;
             distance = d;
+        }
+        if (batch)
+        {
+            int added = points.SelectNearby(distances, Mathf.Clamp(batchRadius.Value, 16, 300));
+            if (added > 0) Notify("Added " + added + " / " + points.Remaining + " selected");
+            return;
         }
         if (nearest < 0) return;
         points.Toggle(nearest);
@@ -196,14 +234,47 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             GameManager.playerInput == null || !GameManager.playerInput.GetButton("Fire")) return true;
         var info = station.WeaponInfo;
         if (!info || info.gun || info.nuclear || info.fireInterval <= 0 ||
-            !Compatibility.SupportsPoints(info.shortName, info.weaponName)) return true;
+            !SupportsStation(station, info)) return true;
         if (!station.Ready() || station.SafetyIsOn(self.aircraft) || station.SalvoInProgress) return true;
         int loaded = station.GetAmmoLoaded();
         if (!self.salvo.Start(self.points.Remaining, loaded, self.points.Revision)) return true;
         self.salvoStation = station;
+        self.salvoInfo = info;
         self.releaseDeadline = Time.time + 2f;
         self.Logger.LogInfo("Point salvo: " + self.salvo.Limit + " rounds for " +
             self.points.Remaining + " points; station=" + info.shortName);
+        return true;
+    }
+
+    static bool AryxInertial(MissileSeeker seeker)
+    {
+#if ARYX
+        if (!seeker || seeker.GetType().FullName != "AryxWeaponryExpansion.AryxInertialSeeker") return false;
+        var type = seeker.GetType();
+        var position = AccessTools.Field(type, "knownPos");
+        var origin = AccessTools.Field(type, "datalinkOrigin");
+        return position != null && origin != null && position.FieldType == typeof(GlobalPosition) &&
+            origin.FieldType == typeof(GlobalPosition);
+#else
+        return false;
+#endif
+    }
+
+    static bool SupportsStation(WeaponStation station, WeaponInfo info)
+    {
+        if (Compatibility.SupportsPoints(info.shortName, info.weaponName)) return true;
+        if (station.Weapons == null || station.Weapons.Count == 0) return false;
+        // Verify every mount before opting an unfamiliar loadout into point salvos.
+        foreach (var weapon in station.Weapons)
+        {
+            var launcher = weapon as MissileLauncher;
+            if (!launcher || !launcher.missile || !launcher.missile.unitPrefab) return false;
+            var seeker = launcher.missile.unitPrefab.GetComponentInChildren<MissileSeeker>(true);
+            if (AryxInertial(seeker)) continue;
+            if (!(info.bomb || info.glideBomb) ||
+                (!(seeker is OpticalSeeker) && !(seeker is OpticalSeekerBomb) && !(seeker is LaserSeeker)))
+                return false;
+        }
         return true;
     }
 
@@ -216,6 +287,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         var station = salvoStation;
         if (!InSoloFlight() || input == null || !aircraft || aircraft.disabled || !aircraft.weaponManager ||
             aircraft.weaponManager.currentWeaponStation != station || station == null ||
+            !salvoInfo || station.WeaponInfo != salvoInfo ||
             points.Revision != salvo.Revision || aircraft.weaponManager.GetTargetList().Count != 0 ||
             !aircraft.cockpit || aircraft.cockpit.IsDetached() || station.SafetyIsOn(aircraft) ||
             station.SalvoInProgress || Time.timeScale <= 0 || TextFocused() ||
@@ -258,7 +330,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         var info = missile.GetWeaponInfo();
         Logger.LogInfo("Local release: " + (info ? info.shortName + " / " + info.weaponName : "no WeaponInfo")
             + "; seeker=" + (seeker ? seeker.GetType().Name : "none"));
-        if (!info || info.nuclear || !Compatibility.SupportsPoints(info.shortName, info.weaponName))
+        if (!info || info.nuclear || !salvoInfo ||
+            (info != salvoInfo && (info.shortName != salvoInfo.shortName || info.weaponName != salvoInfo.weaponName)))
         {
             return;
         }
@@ -269,7 +342,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             Notify("Native target: queue cancelled");
             return;
         }
-        if (!(seeker is OpticalSeeker) && !(seeker is OpticalSeekerBomb) && !(seeker is LaserSeeker))
+        bool inertial = AryxInertial(seeker);
+        if (!inertial && !(seeker is OpticalSeeker) && !(seeker is OpticalSeekerBomb) && !(seeker is LaserSeeker))
         {
             salvo.Stop();
             Notify("Unsupported seeker");
@@ -279,8 +353,16 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         GlobalPosition destination = points.Selection(salvo.Index);
         var type = seeker.GetType();
         AccessTools.Field(type, "knownPos").SetValue(seeker, destination);
-        AccessTools.Field(type, "knownVel").SetValue(seeker, Vector3.zero);
-        missile.SetAimpoint(destination, Vector3.zero);
+        if (inertial)
+        {
+            // Aryx keeps an origin instead of a velocity and supplies its own aimpoint.
+            AccessTools.Field(type, "datalinkOrigin").SetValue(seeker, destination);
+        }
+        else
+        {
+            AccessTools.Field(type, "knownVel").SetValue(seeker, Vector3.zero);
+            missile.SetAimpoint(destination, Vector3.zero);
+        }
         watch.Add(missile, number, destination, Time.time);
         salvo.Confirm();
         nextRelease = Time.time + salvoStation.WeaponInfo.fireInterval * 1.1f;
@@ -454,6 +536,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             current = null;
         if (!ReferenceEquals(current, aircraft))
         {
+            mapPress = heldSelect = false;
             salvo.Stop();
             salvo.ReleaseButton();
             CloseMonitor();
@@ -464,8 +547,13 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             System.Array.Clear(results, 0, results.Length);
             notice = null;
             aircraft = current;
+            if (aircraft) Logger.LogInfo("Point controls active: " + aircraft.unitName);
         }
-        if (aircraft) ReadUnselect();
+        if (aircraft)
+        {
+            ReadUnselect();
+            ReadMapSelect();
+        }
         ContinueSalvo();
         UpdateObservation();
         if (cameraLabel == null) CloseMonitor();
@@ -546,6 +634,23 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
     bool labelError;
     static readonly Color MarkerColor = new Color(.69f,1f,.79f,.96f);
     static float MarkerScale { get { return Mathf.Clamp(Screen.height / 1125f, .75f, 2f); } }
+    readonly CaptionGroups groups = new CaptionGroups();
+
+    void GroupCaptions(bool map, Camera cam, float scale)
+    {
+        groups.Clear();
+        int active = points.Active;
+        // Prefer the active marker, then other selected points, then map-only labels.
+        for (int pass = 0; pass < (map ? 3 : 2); pass++)
+        for (int i = 0; i < points.Count; i++)
+        {
+            if ((i == active ? 0 : points.Selected(i) ? 1 : 2) != pass) continue;
+            var screen = Project(points[i], map, cam);
+            if ((!map && screen.z <= 0) || screen.x < 0 || screen.y < 0 ||
+                screen.x > Screen.width || screen.y > Screen.height) continue;
+            groups.Add(i, screen.x, screen.y, scale);
+        }
+    }
 
     void ClearLabels()
     {
@@ -601,15 +706,18 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             labelCanvas.enabled = true;
             int used = 0;
             float scale = MarkerScale;
+            GroupCaptions(false, cam, scale);
             Color selected = Color.Lerp(PointMonitor.SelectionColor(), MarkerColor, .88f);
             for (int i = 0; i < points.Count; i++)
             {
                 bool locked = points.Selected(i);
                 if (!locked && points.Active != i) continue;
+                string caption = groups.Label(i, points.Number(i));
+                if (caption == null) continue;
                 Vector3 screen = Project(points[i], false, cam);
                 if (screen.z <= 0) continue;
                 float gap = Mathf.Round((locked ? 15f : 7f)*scale) + 9f*scale;
-                HudLabel(used++, screen.x, screen.y+gap, "G"+points.Number(i).ToString("00"),
+                HudLabel(used++, screen.x, screen.y+gap, caption,
                     locked ? selected : MarkerColor, scale);
                 if (!locked) continue;
                 float distance = (points[i].ToLocalPosition()-aircraft.transform.position).magnitude;
@@ -710,6 +818,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         float scale = MarkerScale;
         symbology.fontSize = Mathf.RoundToInt(14f * scale);
         symbology.alignment = TextAnchor.MiddleCenter;
+        bool drawLabels = DynamicMap.mapMaximized || !labelCanvas || !labelCanvas.enabled;
+        if (drawLabels) GroupCaptions(DynamicMap.mapMaximized, cam, scale);
         for (int i = 0; i < points.Count; i++)
         {
             Vector3 screen = Project(points[i], DynamicMap.mapMaximized, cam);
@@ -719,9 +829,10 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             GUI.color = tint;
             float y = Screen.height - screen.y;
             float r = Mathf.Round((locked ? 15f : 7f) * scale);
-            string id = "G" + points.Number(i).ToString("00");
             Square(screen.x,y,r,Mathf.Max(1f, (locked ? 1.7f : 1.4f) * scale),locked);
-            if (!DynamicMap.mapMaximized && labelCanvas && labelCanvas.enabled) continue;
+            if (!drawLabels) continue;
+            string id = groups.Label(i, points.Number(i));
+            if (id == null) continue;
             MapFont(mapName);
             if (locked)
             {
