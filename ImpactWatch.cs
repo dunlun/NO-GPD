@@ -9,7 +9,7 @@ internal sealed class ImpactWatch<T, P> where T : class
         public T Object;
         public int Number;
         public P Point;
-        public float Expires;
+        public float Started, Expires;
         public bool Ended;
         public bool Atlatl, Terminal;
         public float Offset;
@@ -37,7 +37,7 @@ internal sealed class ImpactWatch<T, P> where T : class
     }
     public void Add(T obj, int number, P point, float now, bool atlatl = false)
     {
-        shots.Add(new Shot { Object = obj, Number = number, Point = point, Expires = now + 300f, Atlatl = atlatl });
+        shots.Add(new Shot { Object = obj, Number = number, Point = point, Started = now, Expires = now + 300f, Atlatl = atlatl });
     }
     public Shot End(T obj, float now)
     {

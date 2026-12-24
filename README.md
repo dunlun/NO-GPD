@@ -1,4 +1,4 @@
-# NO-GPD 0.7.1
+# NO-GPD 0.7.2
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -116,16 +116,28 @@ usual upper ToF position.
   indicates that the estimated start has been reached or passed.
 - `PATH` shows current and reference flight-path angles. The moving bar
   rises toward the brackets as the reference angle approaches.
-- `RELEASE` is a manual cue within 3° of the reference and 5° of track
-  alignment, subject to the game's current range, arc, speed and station checks.
+- `REL IN` shows estimated time to the release window at the current path angle.
+  `RELEASE` is a manual cue within 0.6 seconds of the estimated crossing,
+  3° of the reference and 5° of track alignment, subject to the game's current
+  range, arc, speed and station checks. `LATE` indicates a missed window.
+  `OBSTRUCTED` means the predicted path intersects static scenery before the point.
   `ABOVE CUE` indicates an overshoot. `AWAY` confirms assignment for two seconds.
-  The vanilla range ladder can show SHOOT earlier because it has no LOFT angle check.
+  The vanilla range ladder can show SHOOT earlier because it has no LOFT timing check.
 
 The `[Loft]` section in `local.no.gpd.cfg` controls `Modifier`, `PathAngle`
 (25°) and `PullSeconds` (3 s). These are game tuning defaults. The preview
-samples the game's range calculation at a projected altitude assuming a
-constant-speed pull. It cannot predict speed loss, terrain clearance, or
-the exact path of a guided bomb. The separate ToF remains an estimate.
+assumes a constant-speed pull and uses the physical bomb sight's CCIP stepping
+and drag inputs, extended to the selected elevation. LOFT ToF estimates time
+from the projected release until the angle window, then uses the live sight.
+The game's missile range limit is an additional check. This is a ballistic
+reference for all four PABs. It cannot reproduce guided turns, LR glide lift,
+wind or pull-up speed loss. The static scenery check runs only in the release
+window and cannot guarantee clearance.
+
+For flight testing, compare `LOFT release` and the corresponding `flight=`
+entry in BepInEx/LogOutput.log. The first records the last displayed cue,
+estimated ToF, ground distance, predicted travel, path angle, track error
+and speed. The second reports elapsed in-game time at detonation.
 
 ## Target camera and impact checks
 

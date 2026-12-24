@@ -64,17 +64,73 @@ internal struct PointBounds
     }
 }
 
-internal static class Readout
+// The game's physical CCIP display advances the projectile with increasing
+// timesteps. Sample the descending crossing of the selected point's elevation.
+internal struct BombSight
 {
-    public static float PullCountdown(float remaining, float height, float preview, float closing)
+    public float Range, Seconds;
+    public bool Valid { get { return Readout.Valid(Seconds) && Readout.Valid(Range); } }
+
+    public static BombSight Sample(float height, float forward, float vertical, float drag,
+        Func<float,float,bool> blocked = null)
     {
-        if (!Valid(preview) || preview <= Math.Abs(height) || !(closing > 1)) return float.NaN;
-        return (remaining - (float)Math.Sqrt(preview*preview - height*height)) / closing;
+        if (!Readout.Valid(forward) || !(drag >= 0) || float.IsInfinity(drag)) return default(BombSight);
+        float distance = 0, seconds = 0, dt = .5f;
+        vertical -= 2.4525f;
+        for (int i = 0; i < 96; i++)
+        {
+            dt += .04f;
+            float next = height + vertical * dt;
+            if (next <= 0 && height > 0 && vertical < 0)
+            {
+                float fraction = height / -vertical;
+                return new BombSight { Range = distance + forward * fraction, Seconds = seconds + fraction };
+            }
+            if (next <= 0 && vertical <= 0) break;
+            distance += forward * dt;
+            seconds += dt;
+            height = next;
+            if (blocked != null && blocked(distance, height)) break;
+            float loss = drag * (float)Math.Sqrt(forward*forward + vertical*vertical) * dt;
+            if (!(loss < 1)) break;
+            forward *= 1-loss;
+            vertical = vertical * (1-loss) - 9.81f*dt;
+        }
+        return default(BombSight);
     }
 
-    // Display decisions only. The game supplies both range limits.
+    // Predict the end of the configured pull, then account for altitude
+    // changes during the wait. Fail closed if the estimate doesn't converge.
+    public static float PullCountdown(float distance, float height, float closing, float vertical,
+        float speed, float path, float goal, float duration, float muzzle, float drag, out BombSight preview)
+    {
+        preview = default(BombSight);
+        if (!(closing > 1 && goal > 0 && speed > 1)) return float.NaN;
+        double rad = Math.PI / 180;
+        double angle = goal * rad;
+        double start = Math.Min(path, goal) * rad;
+        double radius = speed * duration / angle;
+        float advance = (float)(radius * (Math.Sin(angle) - Math.Sin(start)));
+        float rise = (float)(radius * (Math.Cos(start) - Math.Cos(angle)));
+        float forward = (float)((speed + muzzle) * Math.Cos(angle));
+        float up = (float)((speed + muzzle) * Math.Sin(angle));
+        float wait = 0;
+        for (int i = 0; i < 10; i++)
+        {
+            preview = Sample(height + rise + vertical * wait, forward, up, drag);
+            if (!preview.Valid) return float.NaN;
+            float next = (distance - advance - preview.Range) / closing;
+            if (next <= 0 || Math.Abs(next - wait) < .02f) return next;
+            wait = next;
+        }
+        return float.NaN;
+    }
+}
+
+internal static class Readout
+{
     public static string LoftCue(float turn, float path, float goal, float countdown,
-        float distance, float min, float max, bool inArc, bool fastEnough)
+        float distance, float min, float max, bool inArc, bool fastEnough, float release)
     {
         if (!Valid(distance) || !Valid(max) || !(min >= 0 && min < max) ||
             !(Math.Abs(turn) <= 180) || !(Math.Abs(path) <= 90) || !(goal >= 10 && goal <= 45)) return "NO DATA";
@@ -86,11 +142,14 @@ internal static class Readout
         if (path >= goal - 3)
         {
             if (!inArc) return "OUT OF ARC";
-            return distance <= max ? "RELEASE" : "OUT OF RANGE";
+            if (distance > max) return "OUT OF RANGE";
+            if (float.IsNaN(release) || float.IsInfinity(release)) return "NO DATA";
+            if (release > .6f) return "REL IN ~" + release.ToString("F1") + "s";
+            return release < -.6f ? "LATE" : "RELEASE";
         }
         if (float.IsNaN(countdown) || float.IsInfinity(countdown)) return "NO DATA";
         if (countdown >= .05f) return "PULL IN ~" + countdown.ToString("F1") + "s";
-        return "PULL UP";
+        return countdown < -1f ? "LATE" : "PULL UP";
     }
 
     public static string PointInfo(int id, string range)
