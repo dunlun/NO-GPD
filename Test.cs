@@ -21,6 +21,7 @@ class Test
         Check(list.Selection(0) == 20 && list.Selection(1) == 10);
         int revision = list.Revision;
         Check(list.DeselectNumber(1) && list.Revision != revision);
+        Check(!list.Selected(0) && list.Selected(1));
         Check(!list.DeselectNumber(1) && !list.DeselectNumber(99));
         Check(list.Count == 4 && list.Remaining == 1 && list.SelectionNumber(0) == 2);
         list.Toggle(0);
@@ -55,6 +56,7 @@ class Test
         Check(list.Remaining == 2 && list.Selected(1));
         list.Cancel();
         Check(list.Count == 4 && list.Remaining == 0);
+        for (int i = 0; i < list.Count; i++) Check(!list.Selected(i));
         list.Next();
         list.RemoveActive();
         Check(list.Count == 3);
@@ -75,6 +77,16 @@ class Test
         Check(list.Selection(0) == 30 && list.Selection(1) == 10 && list.Selection(2) == 20);
         int afterHold = list.Revision;
         Check(list.SelectNearby(distances,100) == 0 && list.Revision == afterHold);
+        var many = new Points<int>();
+        for (int i = 0; i < 512; i++) many.Place(i);
+        Check(many.SelectNearby(new float[512], 100) == 512);
+        for (int i = 0; i < 512; i += 2) many.Toggle(i);
+        many.RemoveActive();
+        Check(many.Remaining == 255);
+        for (int i = 0; i < many.Count; i++)
+            Check(many.Selected(i) == (many[i] % 2 == 1));
+        many.Cancel();
+        Check(many.SelectNearby(new float[511],100) == 511);
         list.DeselectLast();
         Check(list.Remaining == 2 && !list.Selected(1));
         list.Cancel();

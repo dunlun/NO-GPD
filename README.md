@@ -1,4 +1,4 @@
-# NO-GPD 0.8.0
+# NO-GPD 0.8.1
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -89,6 +89,11 @@ The game controls cue visibility and timing. Multiple points feed their
 average position to the sight; each round still gets its own destination.
 Unit selections take priority. There is no separate LOFT toggle or overlay.
 The former interface is archived at Git tag `archive/custom-loft-v0.7.3`.
+
+The sight caches the selection center in global coordinates until selection
+changes. Each display update converts it to the current local origin.
+`Benchmark.cs` can be compiled with `Points.cs` using `/optimize+` to time
+selection lookups independently of Unity rendering, EOTS and game physics.
 
 The game's standard and physical missile HUDs render their own range ladder,
 target span, limits and launch hint for compatible point selections, including

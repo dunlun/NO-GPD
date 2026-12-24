@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.8.0")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.8.1")]
 public sealed partial class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -603,6 +603,8 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             notice = null;
             aircraft = current;
             checkedStation = null;
+            bombingStation = null;
+            bombingRevision = -1;
             launchText = null;
             if (aircraft) Logger.LogInfo("Point controls active: " + aircraft.unitName);
         }
@@ -769,13 +771,15 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             int used = 0;
             float scale = MarkerScale;
             UpdateLegacyIcons(cam);
-            GroupCaptions(false, cam, scale);
+            bool nativeCaption = NativeCaption();
+            int active = points.Active;
+            if (!nativeCaption || points.Remaining == 0) GroupCaptions(false, cam, scale);
             Color selected = Color.Lerp(PointMonitor.SelectionColor(), MarkerColor, .88f);
             for (int i = 0; i < points.Count; i++)
             {
                 bool locked = points.Selected(i);
-                if (locked && NativeCaption()) continue;
-                if (!locked && points.Active != i) continue;
+                if (locked && nativeCaption) continue;
+                if (!locked && active != i) continue;
                 string caption = groups.Label(i, points.Number(i));
                 if (caption == null) continue;
                 Vector3 screen = Project(points[i], false, cam);
@@ -948,13 +952,16 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         symbology.fontSize = Mathf.RoundToInt(14f * scale);
         symbology.alignment = TextAnchor.MiddleCenter;
         bool drawLabels = DynamicMap.mapMaximized || !labelCanvas || !labelCanvas.enabled;
+        int active = points.Active;
+        bool nativeMarkers = !DynamicMap.mapMaximized && markerFrame == Time.frameCount;
         if (drawLabels) GroupCaptions(DynamicMap.mapMaximized, cam, scale);
         for (int i = 0; i < points.Count; i++)
         {
+            bool locked = points.Selected(i);
+            if (locked && nativeMarkers && !drawLabels) continue;
             Vector3 screen = Project(points[i], DynamicMap.mapMaximized, cam);
             if (!DynamicMap.mapMaximized && screen.z <= 0) continue;
-            bool locked = points.Selected(i);
-            bool nativeIcon = locked && !DynamicMap.mapMaximized && markerFrame == Time.frameCount;
+            bool nativeIcon = locked && nativeMarkers;
             Color tint = locked ? selected : hud;
             GUI.color = tint;
             float y = Screen.height - screen.y;
@@ -972,7 +979,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
                 MapFont(mapRange);
                 GUI.Label(new Rect(screen.x-60,y+r,120,h), UnitConverter.DistanceReading(range), symbology);
             }
-            if (!locked && (DynamicMap.mapMaximized || points.Active == i))
+            if (!locked && (DynamicMap.mapMaximized || active == i))
                 GUI.Label(new Rect(screen.x-45,y-r-18*scale,90,18*scale), id, symbology);
         }
         symbology.alignment = TextAnchor.UpperLeft;

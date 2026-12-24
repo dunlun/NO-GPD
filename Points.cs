@@ -5,6 +5,7 @@ internal sealed class Points<T>
     sealed class Marker
     {
         public int Id;
+        public bool Selected;
         public T Value;
     }
 
@@ -25,7 +26,7 @@ internal sealed class Points<T>
         int id = pressed > 0 ? pressed : released;
         return items.FindIndex(marker => marker.Id == id);
     }
-    public bool Selected(int index) { return selected.Contains(items[index]); }
+    public bool Selected(int index) { return items[index].Selected; }
     public T Selection(int index) { return selected[index].Value; }
 
     public void Place(T value)
@@ -39,7 +40,10 @@ internal sealed class Points<T>
         if (index < 0 || index >= Count) return;
         Revision++;
         cursor = index;
-        if (!selected.Remove(items[index])) selected.Add(items[index]);
+        var marker = items[index];
+        if (marker.Selected) selected.Remove(marker);
+        else selected.Add(marker);
+        marker.Selected = !marker.Selected;
     }
 
     // Holding Select adds points in placement order, without toggling prior selections.
@@ -55,19 +59,29 @@ internal sealed class Points<T>
         return added;
     }
 
-    public void Cancel() { if (Remaining > 0) Revision++; selected.Clear(); }
+    public void Cancel()
+    {
+        if (Remaining == 0) return;
+        Revision++;
+        foreach (var marker in selected) marker.Selected = false;
+        selected.Clear();
+    }
     public bool DeselectNumber(int number)
     {
         int index = selected.FindIndex(marker => marker.Id == number);
         if (index < 0) return false;
         cursor = items.IndexOf(selected[index]);
+        selected[index].Selected = false;
         selected.RemoveAt(index);
         Revision++;
         return true;
     }
     public void DeselectLast()
     {
-        if (Remaining > 0) { Revision++; selected.RemoveAt(Remaining - 1); }
+        if (Remaining == 0) return;
+        Revision++;
+        selected[Remaining - 1].Selected = false;
+        selected.RemoveAt(Remaining - 1);
     }
 
     public void Clear()

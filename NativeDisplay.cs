@@ -37,6 +37,8 @@ public sealed partial class GroundPointDesignator
 
     WeaponStation bombingStation;
     int bombingFrame;
+    int bombingRevision = -1;
+    GlobalPosition bombingCenter;
     bool bombingWarning;
 
     // Both sights initialize a local position sum and count immediately
@@ -88,15 +90,23 @@ public sealed partial class GroundPointDesignator
         try
         {
             if (!self.CheckStation(station, station.WeaponInfo)) return;
-            Vector3 total = Vector3.zero;
-            for (int j = 0; j < self.points.Remaining; j++)
-                total += self.points.Selection(j).ToLocalPosition();
+            // Fixed points only move in local space when Unity shifts origin.
+            if (self.bombingRevision != self.points.Revision)
+            {
+                var first = self.points.Selection(0);
+                Vector3 offsets = Vector3.zero;
+                for (int j = 1; j < self.points.Remaining; j++)
+                    offsets += self.points.Selection(j) - first;
+                self.bombingCenter = first + offsets / self.points.Remaining;
+                self.bombingRevision = self.points.Revision;
+            }
+            var center = self.bombingCenter.ToLocalPosition();
             if (self.bombingStation != station || Time.frameCount - self.bombingFrame > 60)
                 self.Logger.LogInfo("Native bombing sight: " + station.WeaponInfo.shortName +
                     "; selected points=" + self.points.Remaining);
             self.bombingStation = station;
             self.bombingFrame = Time.frameCount;
-            sum = total;
+            sum = center * self.points.Remaining;
             count = self.points.Remaining;
         }
         catch (System.Exception ex)
