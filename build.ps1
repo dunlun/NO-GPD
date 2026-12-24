@@ -32,9 +32,6 @@ try {
         if ($markers.Fields.Name -notcontains $field) { throw "Missing native marker field: $field" }
     }
     $hmd = $module.GetType('NuclearOption.PhysicalHUD.PhysicalHMDCenter')
-    if ($module.GetType('FactionHQ').Methods.FullName -notcontains 'System.Boolean FactionHQ::TryGetKnownPosition(Unit,GlobalPosition&)') {
-        throw 'Native target position API changed'
-    }
     if ($markers.Methods.Name -notcontains 'Refresh' -or
         $hmd.Methods.Name -notcontains 'UpdateTargetInfo' -or
         $hmd.Fields.FullName -notcontains 'TMPro.TextMeshPro NuclearOption.PhysicalHUD.PhysicalHMDCenter::targetInfo' -or
@@ -85,6 +82,29 @@ try {
         $fields = $module.GetType($type).Fields.FullName
         if ($fields -notcontains "GlobalPosition ${type}::knownPos" -or
             $fields -notcontains "UnityEngine.Vector3 ${type}::knownVel") { throw "Changed seeker: $type" }
+    }
+    foreach ($name in 'HUDBombingState','NuclearOption.PhysicalHUD.PhysicalHUDBombingState') {
+        $state = $module.GetType($name)
+        $update = $state.Methods | Where-Object Name -eq UpdateWeaponDisplay
+        $loop = @($update.Body.Instructions | Where-Object {$_.OpCode.Name -eq 'ldarg.2'})
+        if ($loop.Count -ne 1 -or $loop[0].Next.Operand.Name -ne 'GetEnumerator' -or
+            $loop[0].Previous.Previous.OpCode.Name -ne 'ldc.i4.0' -or
+            $loop[0].Previous.Previous.Previous.Previous.Operand.FullName -ne 'UnityEngine.Vector3 UnityEngine.Vector3::get_zero()' -or
+            $state.Fields.FullName -notcontains "WeaponStation ${name}::weaponStation" -or
+            $state.Fields.Name -notcontains 'averageTargetPosition') { throw "Changed bombing target loop: $name" }
+        foreach ($store in $loop[0].Previous, $loop[0].Previous.Previous.Previous) {
+            $index = switch ($store.OpCode.Name) {
+                'stloc.1' {1}
+                'stloc.2' {2}
+                'stloc.s' {$store.Operand.Index}
+                'stloc' {$store.Operand.Index}
+                default {throw "Changed bombing local: $name"}
+            }
+            $expected = if ($store -eq $loop[0].Previous) {'System.Int32'} else {'UnityEngine.Vector3'}
+            if ($update.Body.Variables[$index].VariableType.FullName -ne $expected) {
+                throw "Changed bombing accumulator: $name"
+            }
+        }
     }
     foreach ($name in 'HUDMissileState','NuclearOption.PhysicalHUD.PhysicalHUDMissileState') {
         $state = $module.GetType($name)

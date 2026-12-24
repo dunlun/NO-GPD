@@ -95,61 +95,6 @@ class Test
         Check(!Readout.Valid(float.NaN) && !Readout.Valid(float.PositiveInfinity));
         Check(Readout.PointInfo(2,"15km") == "G02\n\n\n15km");
         Check(Readout.PointInfo(110,"750m") == "G110\n\n\n750m");
-        Check(Compatibility.IsPab("PAB-80LR") && Compatibility.IsPab("PAB-250LR"));
-        Check(Compatibility.IsPab("PAB-125") && Compatibility.IsPab("PAB-250"));
-        Check(!Compatibility.IsPab("AGM-48") && !Compatibility.IsPab("AGR-24"));
-        Check(Readout.LoftSource(1,true,0) == Readout.Source.Unit);
-        Check(Readout.LoftSource(1,false,3) == Readout.Source.Unit);
-        Check(Readout.LoftSource(2,true,1) == Readout.Source.Multiple);
-        Check(Readout.LoftSource(0,true,1) == Readout.Source.None);
-        Check(Readout.LoftSource(0,false,1) == Readout.Source.Point);
-        Check(Readout.LoftSource(0,false,2) == Readout.Source.Multiple);
-        Check(Readout.LoftSource(0,false,0) == Readout.Source.None);
-        var level = BombSight.Sample(500,100,0,0);
-        Check(level.Valid && Math.Abs(level.Range-100*level.Seconds)<.01f);
-        Check(BombSight.Sample(500,100,0,.0001f).Range < level.Range);
-        Check(BombSight.Sample(500,100,30,0).Seconds > level.Seconds);
-        Check(!BombSight.Sample(500,-1,0,0).Valid && !BombSight.Sample(-100,100,0,0).Valid);
-        Check(!BombSight.Sample(500,100,0,0,(x,y) => x > 200).Valid);
-        BombSight preview;
-        float wait = BombSight.PullCountdown(4000,500,100,0,100,0,25,3,0,0,out preview);
-        Check(preview.Valid && wait > 0);
-        float later = BombSight.PullCountdown(3900,500,100,0,100,0,25,3,0,0,out preview);
-        Check(Math.Abs(wait-later-1)<.001f);
-        // Fly the preview with small independent steps, then compare the live
-        // sight to the countdown's prediction at the end of the pull.
-        foreach (float drag in new float[] { 0, .0001f })
-        {
-            float start = BombSight.PullCountdown(4000,500,100,0,100,0,25,3,0,drag,out preview);
-            float left = 4000-100*start, height = 500, vx = 0, vy = 0;
-            for (int step=1; step<=300; step++)
-            {
-                double angle = step/300.0 * 25 * Math.PI/180;
-                vx = 100*(float)Math.Cos(angle);
-                vy = 100*(float)Math.Sin(angle);
-                left -= vx*.01f;
-                height += vy*.01f;
-            }
-            var live = BombSight.Sample(height,vx,vy,drag);
-            Check(live.Valid && Math.Abs(live.Seconds-preview.Seconds)<.02f);
-            Check(Math.Abs(left-live.Range)<1);
-            Check(Readout.LoftCue(0,25,25,0,left,100,4000,true,true,(left-live.Range)/vx) == "RELEASE");
-        }
-        Check(float.IsNaN(BombSight.PullCountdown(600,300,0,0,100,0,25,3,0,0,out preview)));
-        Check(Readout.LoftCue(0,0,25,2,600,100,500,true,true,0).StartsWith("PULL IN"));
-        Check(Readout.LoftCue(0,0,25,0,600,100,500,true,true,0) == "PULL UP");
-        Check(Readout.LoftCue(0,25,25,0,500,100,500,true,true,0) == "RELEASE");
-        Check(Readout.LoftCue(0,25,25,0,500,100,500,true,true,4).StartsWith("REL IN"));
-        Check(Readout.LoftCue(0,25,25,0,500,100,500,true,true,-4) == "LATE");
-        Check(Readout.LoftCue(0,25,25,0,500,100,500,true,true,float.NaN) == "NO DATA");
-        Check(Readout.LoftCue(0,25,25,0,501,100,500,true,true,0) == "OUT OF RANGE");
-        Check(Readout.LoftCue(0,25,25,0,99,100,500,true,true,0) == "TOO CLOSE");
-        Check(Readout.LoftCue(0,25,25,0,400,100,500,false,true,0) == "OUT OF ARC");
-        Check(Readout.LoftCue(0,25,25,0,400,100,500,true,false,0) == "TOO SLOW");
-        Check(Readout.LoftCue(-7,25,25,0,400,100,500,true,true,0) == "ALIGN");
-        Check(Readout.LoftCue(150,25,25,float.NaN,400,100,500,true,true,0) == "TARGET BEHIND");
-        Check(Readout.LoftCue(0,30,25,0,400,100,500,true,true,0) == "ABOVE CUE");
-        Check(Readout.LoftCue(0,25,25,0,400,100,float.NaN,true,true,0) == "NO DATA");
         var watch = new ImpactWatch<object, int>();
         object first = new object(), second = new object();
         watch.Add(first, 4, 420, 0);
@@ -188,6 +133,6 @@ class Test
         Check(Readout.Eta(605, 10) == "01:01" && Readout.Eta(500, -2) == "--:--");
         Check(Readout.Eta(200, 0) == "--:--" && Readout.Eta(36000, 5) == "--:--");
         Check(Readout.Bearing(-1, 0) == "270\u00b0" && Readout.Bearing(0, 1) == "000\u00b0");
-        Console.WriteLine("Marker, selection, assignment, observation, LOFT approach, readout and compatibility tests passed");
+        Console.WriteLine("Marker, selection, assignment, observation, readout and compatibility tests passed");
     }
 }

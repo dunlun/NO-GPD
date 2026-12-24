@@ -11,6 +11,16 @@ public sealed partial class GroundPointDesignator
 
     void InstallDisplays()
     {
+        foreach (var type in new[] {typeof(HUDBombingState), typeof(PhysicalHUDBombingState)})
+        {
+            try
+            {
+                harmony.Patch(AccessTools.DeclaredMethod(type, "UpdateWeaponDisplay"),
+                    transpiler: Hook("BombingTargets"));
+                Logger.LogInfo("Native point bombing sight ready: " + type.Name);
+            }
+            catch (System.Exception ex) { Logger.LogWarning(type.Name + " unavailable: " + ex); }
+        }
         foreach (var type in new[] {typeof(HUDMissileState), typeof(PhysicalHUDMissileState)})
         {
             try
@@ -22,6 +32,77 @@ public sealed partial class GroundPointDesignator
                 Logger.LogInfo("Native point ladder ready: " + type.Name);
             }
             catch (System.Exception ex) { Logger.LogWarning(type.Name + " unavailable: " + ex); }
+        }
+    }
+
+    WeaponStation bombingStation;
+    int bombingFrame;
+    bool bombingWarning;
+
+    // Both sights initialize a local position sum and count immediately
+    // before enumerating units. Leave the loop and all subsequent HUD logic intact.
+    static IEnumerable<CodeInstruction> BombingTargets(IEnumerable<CodeInstruction> instructions,
+        System.Reflection.MethodBase original)
+    {
+        var code = new List<CodeInstruction>(instructions);
+        int i = code.FindIndex(c => c.opcode == OpCodes.Ldarg_2);
+        var locals = original.GetMethodBody().LocalVariables;
+        if (i < 4 || i+1 >= code.Count ||
+            !code[i-4].Calls(AccessTools.PropertyGetter(typeof(Vector3), "zero")) ||
+            code[i-2].opcode != OpCodes.Ldc_I4_0 ||
+            !code[i+1].Calls(AccessTools.Method(typeof(List<Unit>), "GetEnumerator")))
+            throw new System.InvalidOperationException("Unexpected bombing target loop");
+        int sum = BombLocal(code[i-3]), count = BombLocal(code[i-1]);
+        if (locals[sum].LocalType != typeof(Vector3) || locals[count].LocalType != typeof(int))
+            throw new System.InvalidOperationException("Unexpected bombing sight locals");
+        code.InsertRange(i+1, new[] {
+            new CodeInstruction(OpCodes.Dup),
+            new CodeInstruction(OpCodes.Ldarg_1),
+            new CodeInstruction(OpCodes.Ldarg_0),
+            new CodeInstruction(OpCodes.Ldfld, AccessTools.Field(original.DeclaringType, "weaponStation")),
+            new CodeInstruction(OpCodes.Ldloca, (short)sum),
+            new CodeInstruction(OpCodes.Ldloca, (short)count),
+            new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(GroundPointDesignator), "AddBombPoints"))
+        });
+        return code;
+    }
+
+    static int BombLocal(CodeInstruction store)
+    {
+        if (store.opcode == OpCodes.Stloc_1) return 1;
+        if (store.opcode == OpCodes.Stloc_2) return 2;
+        if (store.opcode == OpCodes.Stloc_S || store.opcode == OpCodes.Stloc)
+            return store.operand is LocalBuilder ? ((LocalBuilder)store.operand).LocalIndex :
+                System.Convert.ToInt32(store.operand);
+        throw new System.InvalidOperationException("Missing bombing sight accumulator");
+    }
+
+    static void AddBombPoints(List<Unit> units, Aircraft owner, WeaponStation station,
+        ref Vector3 sum, ref int count)
+    {
+        var self = instance;
+        if (!self || !owner || owner != self.aircraft || units == null || units.Count != 0 ||
+            self.points.Remaining == 0 || !InSoloFlight() || !owner.weaponManager ||
+            station == null || station != owner.weaponManager.currentWeaponStation ||
+            !station.WeaponInfo || (CombatHUD.i && CombatHUD.i.HasTargets)) return;
+        try
+        {
+            if (!self.CheckStation(station, station.WeaponInfo)) return;
+            Vector3 total = Vector3.zero;
+            for (int j = 0; j < self.points.Remaining; j++)
+                total += self.points.Selection(j).ToLocalPosition();
+            if (self.bombingStation != station || Time.frameCount - self.bombingFrame > 60)
+                self.Logger.LogInfo("Native bombing sight: " + station.WeaponInfo.shortName +
+                    "; selected points=" + self.points.Remaining);
+            self.bombingStation = station;
+            self.bombingFrame = Time.frameCount;
+            sum = total;
+            count = self.points.Remaining;
+        }
+        catch (System.Exception ex)
+        {
+            if (!self.bombingWarning) self.Logger.LogWarning("Native bombing sight: " + ex);
+            self.bombingWarning = true;
         }
     }
 

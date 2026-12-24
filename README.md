@@ -1,4 +1,4 @@
-# NO-GPD 0.7.3
+# NO-GPD 0.8.0
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -83,12 +83,18 @@ observation (five minutes or an aircraft change).
 
 ## Cockpit launch display
 
+For stations using the standard or physical bombing sight, select a point
+to use the game's alignment bar, release cues, REL and ToF automatically.
+The game controls cue visibility and timing. Multiple points feed their
+average position to the sight; each round still gets its own destination.
+Unit selections take priority. There is no separate LOFT toggle or overlay.
+The former interface is archived at Git tag `archive/custom-loft-v0.7.3`.
+
 The game's standard and physical missile HUDs render their own range ladder,
-target span, limits and launch hint for compatible point selections. Other
-display modes (including the laser circles and bombing sight) keep their
-usual behavior. The game receives the nearest and farthest distances and
+target span, limits and launch hint for compatible point selections, including
+glide bombs when assigned to the missile display. The game receives the nearest and farthest distances and
 the largest off-axis angle. Dynamic range uses the farthest point.
-Marker labels show distance. A separate ToF estimate refers to the farthest
+Marker labels show distance. Outside the native bombing sight a separate ToF estimate refers to the farthest
 point. Terrain can obstruct a shot. For non-gliding bombs ToF uses the
 game's fall-time calculation; otherwise it estimates straight-line time
 at the game's calculated top speed or, if unavailable, aircraft speed.
@@ -97,52 +103,6 @@ It ignores acceleration, drag along the route, turns and climb profiles.
 When checking new loadouts, look for `Point station:` in BepInEx/LogOutput.log.
 `supported=False` leaves Fire under normal game control. `Unassigned release:`
 records the projectile and seeker when a launch bypasses the point queue.
-
-## Experimental LOFT advisory
-
-In the cockpit, hold **Left Alt** and tap **G** (the configured Place key)
-to toggle LOFT. It starts off on each aircraft. Use one vanilla target or one custom point and
-a PAB-80LR, PAB-125, PAB-250 or PAB-250LR in single-player. The normal Fire
-binding and salvo behavior are unchanged, including with multiple points.
-
-Vanilla targets (`TGT`) take priority over custom points (`G01`, etc.).
-No marker is required. LOFT uses the faction's latest known position without
-predicting movement. `NO TRACK` means no position is available. Multiple
-selections in the active list show `SELECT ONE TARGET`. The game handles
-vanilla releases; `AWAY` and the flight diagnostics below apply to custom points.
-
-LOFT groups ToF, status and steering below the reticle between the countermeasure
-and weapon displays. It uses the screen HUD target font (Brass Mono Cozy) to
-avoid excessive glow. Turning LOFT off restores the usual upper point ToF position.
-
-- `L` / `R` and the moving circle show the point's direction relative to
-  ground track. The center tick means aligned. TrackIR look direction is independent.
-- `PULL IN ~…s` estimates time until the start of the climb. `PULL UP`
-  indicates that the estimated start has been reached or passed.
-- `PATH` shows current and reference flight-path angles. The moving bar
-  rises toward the brackets as the reference angle approaches.
-- `REL IN` shows estimated time to the release window at the current path angle.
-  `RELEASE` is a manual cue within 0.6 seconds of the estimated crossing,
-  3° of the reference and 5° of track alignment, subject to the game's current
-  range, arc, speed and station checks. `LATE` indicates a missed window.
-  `OBSTRUCTED` means the predicted path intersects static scenery before the point.
-  `ABOVE CUE` indicates an overshoot. `AWAY` confirms assignment for two seconds.
-  The vanilla range ladder can show SHOOT earlier because it has no LOFT timing check.
-
-The `[Loft]` section in `local.no.gpd.cfg` controls `Modifier`, `PathAngle`
-(25°) and `PullSeconds` (3 s). These are game tuning defaults. The preview
-assumes a constant-speed pull and uses the physical bomb sight's CCIP stepping
-and drag inputs, extended to the selected elevation. LOFT ToF estimates time
-from the projected release until the angle window, then uses the live sight.
-The game's missile range limit is an additional check. This is a ballistic
-reference for all four PABs. It cannot reproduce guided turns, LR glide lift,
-wind or pull-up speed loss. The static scenery check runs only in the release
-window and cannot guarantee clearance.
-
-For flight testing, compare `LOFT release` and the corresponding `flight=`
-entry in BepInEx/LogOutput.log. The first records the last displayed cue,
-estimated ToF, ground distance, predicted travel, path angle, track error
-and speed. The second reports elapsed in-game time at detonation.
 
 ## Target camera and impact checks
 
@@ -171,6 +131,11 @@ This does not establish damage to an object. Lost bombs without a detonation
 callback have no result. Observation expires after five minutes per bomb.
 
 ## Single-player flight test
+
+With PAB-125 selected, compare a vanilla target and a nearby custom point.
+Check the native alignment bar, REL and ToF, then deselect to restore the
+untargeted sight. Check `Native bombing sight:` in the log and repeat with
+two points to verify the center reference and individual assignments.
 
 1. Fly an FS-12 with PAB-80LR in an ongoing single-player mission. Clear native targets.
 2. Press G at three separate locations. Tap Select on empty ground and confirm

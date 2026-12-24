@@ -14,22 +14,12 @@ internal static class Compatibility
 
     public static bool SupportsPoints(params string[] labels)
     {
-        if (IsPab(labels)) return true;
-        foreach (string label in labels)
-        {
-            string id = Normalize(label);
-            if (id == "AGR24" || id == "AGR24KINGPIN" || id == "AGM48" || id == "AGM68") return true;
-        }
-        return false;
-    }
-
-    public static bool IsPab(params string[] labels)
-    {
         foreach (string label in labels)
         {
             string id = Normalize(label);
             if (id == "PAB80LR" || id == "PRECISIONAERIALBOMB80LONGRANGE" ||
-                id == "PAB125" || id == "PAB250" || id == "PAB250LR") return true;
+                id == "PAB125" || id == "PAB250" || id == "PAB250LR" ||
+                id == "AGR24" || id == "AGR24KINGPIN" || id == "AGM48" || id == "AGM68") return true;
         }
         return false;
     }

@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.7.3")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.8.0")]
 public sealed partial class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -28,10 +28,6 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     bool mapPress;
     Vector3 mapCursor;
     ConfigEntry<float> batchRadius;
-    ConfigEntry<float> loftAngle, loftSeconds;
-    ConfigEntry<KeyCode> loftModifier;
-    bool loftMode;
-    float loftAwayUntil;
     int nativeCancelFrame = -1;
     readonly ImpactWatch<Missile, GlobalPosition> watch = new ImpactWatch<Missile, GlobalPosition>();
     TargetCam directing;
@@ -53,9 +49,6 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         cycle = Config.Bind("Keys", "Cycle", KeyCode.RightBracket, "Cancel selection and focus next marker for editing.");
         remove = Config.Bind("Keys", "Remove", KeyCode.Backspace, "Ctrl to clear all.");
         batchRadius = Config.Bind("Selection", "HoldRadius", 100f, "Radius in screen pixels for holding Select (16-300).");
-        loftModifier = Config.Bind("Loft", "Modifier", KeyCode.LeftAlt, "Hold with Place to toggle the cockpit LOFT advisory.");
-        loftAngle = Config.Bind("Loft", "PathAngle", 25f, "Game flight-path reference, in degrees (10-45).");
-        loftSeconds = Config.Bind("Loft", "PullSeconds", 3f, "Estimated time from level flight to the reference angle (1-8 seconds).");
         try
         {
             harmony = new Harmony("local.no.gpd");
@@ -426,12 +419,6 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             missile.SetAimpoint(destination, Vector3.zero);
         }
         watch.Add(missile, number, destination, Time.time, atlatl);
-        if (loftMode)
-        {
-            loftAwayUntil = Time.time + 2f;
-            if (loftStation == salvoStation && loftRevision == points.Revision && Time.time-loftUpdated < .35f)
-                Logger.LogInfo("LOFT release G" + number.ToString("00") + ": " + loftSample);
-        }
         salvo.Confirm();
         nextRelease = Time.time + salvoStation.WeaponInfo.fireInterval * 1.1f;
         releaseDeadline = nextRelease + 2f;
@@ -615,8 +602,6 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             System.Array.Clear(results, 0, results.Length);
             notice = null;
             aircraft = current;
-            loftMode = false;
-            loftAwayUntil = 0;
             checkedStation = null;
             launchText = null;
             if (aircraft) Logger.LogInfo("Point controls active: " + aircraft.unitName);
@@ -659,12 +644,6 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         else if (Input.GetKeyDown(cycle.Value)) points.Next();
         else if (Input.GetKeyDown(place.Value))
         {
-            if (Input.GetKey(loftModifier.Value) && InSoloFlight())
-            {
-                loftMode = !loftMode;
-                Notify(loftMode ? "LOFT on / manual release" : "LOFT off");
-                return;
-            }
             GlobalPosition point;
             if (!Pick(out point))
             {
@@ -765,7 +744,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
                 }
             }
             Camera cam = Cockpit();
-            if ((points.Count == 0 && !loftMode) || DynamicMap.mapMaximized || !cam || !CombatHUD.i)
+            if (points.Count == 0 || DynamicMap.mapMaximized || !cam || !CombatHUD.i)
             {
                 if (labelCanvas) labelCanvas.enabled = false;
                 return;
@@ -808,14 +787,9 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
                 float distance = (points[i].ToLocalPosition()-aircraft.transform.position).magnitude;
                 HudLabel(used++, screen.x, screen.y-gap, UnitConverter.DistanceReading(distance), selected, scale);
             }
-            if ((loftMode || points.Remaining > 0) && InSoloFlight() && aircraft.weaponManager)
+            if (points.Remaining > 0 && InSoloFlight() && !CombatHUD.i.HasTargets && aircraft.weaponManager)
             {
-                var targets = aircraft.weaponManager.GetTargetList();
-                var source = Readout.LoftSource(targets.Count, CombatHUD.i.HasTargets, points.Remaining);
-                bool shown = loftMode && source != Readout.Source.None &&
-                    ShowLoft(ref used, selected, scale, source, source == Readout.Source.Unit ? targets[0] : null);
-                string readout = !shown && targets.Count == 0 && !CombatHUD.i.HasTargets &&
-                    points.Remaining > 0 ? LaunchReadout() : null;
+                string readout = LaunchReadout();
                 if (readout != null)
                 {
                     HudLabel(used, Screen.width*.5f, Screen.height*.78f, readout, selected, scale);
@@ -838,141 +812,12 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     WeaponStation launchStation;
     WeaponInfo launchInfo;
     bool launchWarned;
-    bool loftWarned;
-    string loftSample;
-    WeaponStation loftStation;
-    int loftRevision;
-    float loftUpdated;
-
-    bool ShowLoft(ref int used, Color tint, float scale, Readout.Source source, Unit unitTarget)
-    {
-        var station = aircraft.weaponManager.currentWeaponStation;
-        if (station == null || !station.WeaponInfo) return false;
-        var info = station.WeaponInfo;
-        if (!Compatibility.IsPab(info.shortName, info.weaponName) || info.nuclear) return false;
-        string cue = "NO DATA", steering = null, readout = null;
-        bool native = source == Readout.Source.Unit;
-        loftStation = null;
-        float turn = 0, progress = 0;
-        try
-        {
-            GlobalPosition point = default(GlobalPosition);
-            if (source == Readout.Source.Multiple) cue = "SELECT ONE TARGET";
-            else if (native && (!unitTarget || !aircraft.NetworkHQ ||
-                !aircraft.NetworkHQ.TryGetKnownPosition(unitTarget, out point))) cue = "NO TRACK";
-            else if (!native && Time.time < loftAwayUntil) cue = "AWAY";
-            else if (salvo.Active || station.SalvoInProgress) cue = "BUSY";
-            else if (station.Ammo <= 0) cue = "EMPTY";
-            else if (aircraft.gearDeployed) cue = "GEAR";
-            else if (station.SafetyIsOn(aircraft)) cue = "SAFE";
-            else if (!station.Ready()) cue = "NOT READY";
-            else if (aircraft.rb && CheckStation(station, info) && displayMissile)
-            {
-                var origin = aircraft.GlobalPosition();
-                if (!native) point = points.Selection(0);
-                var delta = point - origin;
-                var velocity = aircraft.rb.linearVelocity;
-                var flat = Vector3.ProjectOnPlane(velocity, Vector3.up);
-                var ground = Vector3.ProjectOnPlane(delta, Vector3.up);
-                if (flat.magnitude > 1 && ground.magnitude > 1)
-                {
-                    turn = Vector3.SignedAngle(flat, ground, Vector3.up);
-                    float path = Mathf.Atan2(velocity.y, flat.magnitude) * Mathf.Rad2Deg;
-                    float goal = Mathf.Clamp(loftAngle.Value, 10, 45);
-                    progress = Mathf.Clamp01(path / goal);
-                    float height = origin.y - aircraft.definition.spawnOffset.y - point.y - info.airburstHeight;
-                    float drag = .5f * LevelInfo.GetAirDensity(origin.y) * displayMissile.GetDragCoef(.008726646f)
-                        * displayMissile.GetFinArea() / Mathf.Max(info.massPerRound, 1);
-                    Vector3 initial = velocity + aircraft.transform.forward * info.muzzleVelocity;
-                    float forward = Vector3.Dot(initial, ground.normalized);
-                    float closing = Vector3.Dot(flat, ground.normalized);
-                    var now = BombSight.Sample(height, forward, initial.y, drag);
-                    BombSight preview;
-                    float countdown = BombSight.PullCountdown(ground.magnitude, height, closing, velocity.y,
-                        velocity.magnitude, path, goal, Mathf.Clamp(loftSeconds.Value, 1, 8),
-                        info.muzzleVelocity, drag, out preview);
-                    float release = now.Valid && closing > 1 ? (ground.magnitude-now.Range)/closing : float.NaN;
-                    float unused;
-                    float max = displayMissile.CalcRange(aircraft.speed, origin.y, point.y,
-                        delta.magnitude, 0, out unused);
-                    var limits = info.targetRequirements;
-                    cue = Readout.LoftCue(turn, path, goal, countdown, delta.magnitude,
-                        limits.minRange, max, Vector3.Angle(aircraft.transform.forward, delta) <= limits.minAlignment,
-                        aircraft.speed >= limits.minOwnerSpeed, release);
-                    if (cue == "RELEASE" && LoftBlocked(point, ground.normalized, height, forward, initial.y, drag, info.airburstHeight))
-                        cue = "OBSTRUCTED";
-                    var estimate = path >= goal-3 ? now : preview;
-                    readout = (native ? "TGT" : "G" + points.SelectionNumber(0).ToString("00")) + "  ToF " +
-                        (estimate.Valid && closing > 1 ? "~" + estimate.Seconds.ToString("F1") + "s" : "--");
-                    loftUpdated = Time.time;
-                    if (!native) loftStation = station;
-                    loftRevision = points.Revision;
-                    loftSample = cue + "; " + readout + "; ground=" + ground.magnitude.ToString("F0") +
-                        "; CCIP=" + now.Range.ToString("F0") + "; path=" + path.ToString("F1") +
-                        "; track error=" + turn.ToString("F1") + "; speed=" + velocity.magnitude.ToString("F1");
-                    steering = (Mathf.Abs(turn) < .5f ? "ON AXIS" :
-                        (turn > 0 ? "R " : "L ") + Mathf.Abs(turn).ToString("F0") + "\u00b0") +
-                        "   PATH " + path.ToString("F0") + "/" + goal.ToString("F0") + "\u00b0";
-                }
-            }
-        }
-        catch (System.Exception ex)
-        {
-            if (!loftWarned) Logger.LogWarning("LOFT data unavailable: " + ex);
-            loftWarned = true;
-        }
-        // Center the whole group between the countermeasure and weapon readouts.
-        float x = Screen.width*.5f, y = Screen.height*.33f;
-        float unit = Mathf.Min(scale * NuclearOption.PhysicalHUD.PhysicalHUDScaling.TextFactor,
-            Screen.height / 900f, Screen.width / 670f);
-        float top = y + (steering == null ? 12 : 54)*unit;
-        if (readout != null) LoftLabel(used++, x, top, readout, tint, unit);
-        LoftLabel(used++, x, top-24*unit, "LOFT  " + cue, tint, unit);
-        if (steering != null)
-        {
-            LoftLabel(used++, x, top-48*unit, steering, tint, unit);
-            // Screen-fixed steering and path-error cues remain readable with TrackIR.
-            LoftLabel(used++, x, top-71*unit, "|", tint, unit);
-            LoftLabel(used++, x + Mathf.Clamp(turn,-20,20)*4*unit, top-71*unit, "O", tint, unit);
-            LoftLabel(used++, x, top-92*unit, "[        ]", tint, unit);
-            LoftLabel(used++, x, top-(92+22*(1-progress))*unit, "---", tint, unit);
-        }
-        return true;
-    }
-
-    bool LoftBlocked(GlobalPosition point, Vector3 direction, float height, float forward, float vertical,
-        float drag, float burst)
-    {
-        var target = point.ToLocalPosition() + Vector3.up * burst;
-        var start = aircraft.transform.position;
-        start.y = target.y;
-        var last = start + Vector3.up * height;
-        bool blocked = false;
-        var result = BombSight.Sample(height, forward, vertical, drag, (range, altitude) =>
-        {
-            var next = start + direction * range + Vector3.up * altitude;
-            blocked = Physics.Linecast(last, next, PhysicsLayers.StaticsMask, QueryTriggerInteraction.Ignore);
-            last = next;
-            return blocked;
-        });
-        if (blocked || !result.Valid) return true;
-        // Stop short of the designated surface itself.
-        return (last-target).sqrMagnitude > 100 && Physics.Linecast(last,
-            Vector3.MoveTowards(target, last, 10), PhysicsLayers.StaticsMask, QueryTriggerInteraction.Ignore);
-    }
-
-    void LoftLabel(int index, float x, float y, string value, Color tint, float unit)
-    {
-        HudLabel(index, x, y, value, tint, unit);
-        var text = labels[index];
-        text.fontSize = Mathf.Round(20f*unit);
-        text.rectTransform.sizeDelta = new Vector2(340,26)*unit;
-    }
 
     string LaunchReadout()
     {
         var station = aircraft.weaponManager.currentWeaponStation;
         if (station == null || !station.WeaponInfo) return null;
+        if (station == bombingStation && Time.frameCount - bombingFrame <= 1) return null;
         var info = station.WeaponInfo;
         if (launchStation == station && launchInfo == info && launchRevision == points.Revision &&
             Time.unscaledTime < launchRefresh) return launchText;
@@ -1031,12 +876,9 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         }
         var text = labels[index];
         text.gameObject.SetActive(true);
-        var style = targetStyle;
-        text.font = style.font;
-        text.fontStyle = style.fontStyle;
-        text.fontWeight = style.fontWeight;
-        text.characterSpacing = style.characterSpacing;
-        text.wordSpacing = style.wordSpacing;
+        text.font = targetStyle.font;
+        text.fontStyle = targetStyle.fontStyle;
+        text.characterSpacing = targetStyle.characterSpacing;
         text.fontSize = Mathf.Round(14f*scale);
         text.rectTransform.sizeDelta = new Vector2(140,24)*scale;
         text.rectTransform.anchoredPosition = new Vector2(x,y);
