@@ -26,6 +26,12 @@ try {
     $module = $gameAssembly.MainModule
     $missile = $module.GetType('Missile')
     $hud = $module.GetType('CombatHUD')
+    $marker = $module.GetType('TargetMarker')
+    if ($hud.Fields.FullName -notcontains 'TMPro.TextMeshProUGUI CombatHUD::targetInfo' -or
+        $marker.Fields.FullName -notcontains 'UnityEngine.UI.Text TargetMarker::infoName' -or
+        $marker.Fields.FullName -notcontains 'UnityEngine.UI.Text TargetMarker::infoRange') {
+        throw 'Native marker text fields changed'
+    }
     $screen = $module.GetType('TargetScreenUI')
     if ($module.GetType('TargetCam').Fields.Name -notcontains 'targetScreenUI' -or
         $screen.Methods.FullName -notcontains 'System.Void TargetScreenUI::ToggleInfoDisplay(System.Boolean)') {

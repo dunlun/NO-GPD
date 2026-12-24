@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.3.4")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.3.5")]
 public sealed class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -156,6 +156,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
 
     void OnDestroy()
     {
+        ClearLabels();
         CloseMonitor();
         instance = null;
         if (harmony != null) harmony.UnpatchSelf();
@@ -331,6 +332,12 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
 
     void LateUpdate()
     {
+        UpdateFlight();
+        UpdateLabels();
+    }
+
+    void UpdateFlight()
+    {
         if (GameManager.gameState != GameState.SinglePlayer && GameManager.gameState != GameState.Multiplayer)
         {
             CloseMonitor();
@@ -426,6 +433,123 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
     }
 
     GUIStyle symbology;
+    readonly System.Collections.Generic.List<TMPro.TextMeshProUGUI> labels =
+        new System.Collections.Generic.List<TMPro.TextMeshProUGUI>();
+    Canvas labelCanvas;
+    TMPro.TMP_Text targetStyle;
+    UnityEngine.UI.Text mapName, mapRange;
+    GameObject mapTemplate;
+    bool labelError;
+    static readonly Color MarkerColor = new Color(.69f,1f,.79f,.96f);
+    static float MarkerScale { get { return Mathf.Clamp(Screen.height / 1125f, .75f, 2f); } }
+
+    void ClearLabels()
+    {
+        if (labelCanvas) Destroy(labelCanvas.gameObject);
+        labels.Clear();
+        labelCanvas = null;
+        targetStyle = null;
+        mapTemplate = null;
+        mapName = mapRange = null;
+    }
+
+    void UpdateLabels()
+    {
+        if (labelError) return;
+        if (!aircraft || !DynamicMap.i)
+        {
+            if (labelCanvas || mapTemplate) ClearLabels();
+            return;
+        }
+        try
+        {
+            if (points.Count > 0 && mapTemplate != DynamicMap.i.targetMarker)
+            {
+                mapTemplate = DynamicMap.i.targetMarker;
+                var marker = mapTemplate ? mapTemplate.GetComponentInChildren<TargetMarker>(true) : null;
+                if (marker)
+                {
+                    mapName = AccessTools.Field(typeof(TargetMarker), "infoName").GetValue(marker) as UnityEngine.UI.Text;
+                    mapRange = AccessTools.Field(typeof(TargetMarker), "infoRange").GetValue(marker) as UnityEngine.UI.Text;
+                }
+            }
+            Camera cam = Cockpit();
+            if (points.Count == 0 || DynamicMap.mapMaximized || !cam || !CombatHUD.i)
+            {
+                if (labelCanvas) labelCanvas.enabled = false;
+                return;
+            }
+            if (!targetStyle)
+                targetStyle = AccessTools.Field(typeof(CombatHUD), "targetInfo").GetValue(CombatHUD.i) as TMPro.TMP_Text;
+            if (!targetStyle || !targetStyle.font)
+            {
+                if (labelCanvas) labelCanvas.enabled = false;
+                return;
+            }
+            if (!labelCanvas)
+            {
+                labels.Clear();
+                labelCanvas = new GameObject("GPD labels", typeof(Canvas)).GetComponent<Canvas>();
+                labelCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                labelCanvas.sortingOrder = 100;
+                Logger.LogInfo("Marker font: " + targetStyle.font.name);
+            }
+            labelCanvas.enabled = true;
+            int used = 0;
+            float scale = MarkerScale;
+            Color selected = Color.Lerp(PointMonitor.SelectionColor(), MarkerColor, .88f);
+            for (int i = 0; i < points.Count; i++)
+            {
+                bool locked = points.Selected(i);
+                if (!locked && points.Active != i) continue;
+                Vector3 screen = Project(points[i], false, cam);
+                if (screen.z <= 0) continue;
+                float gap = Mathf.Round((locked ? 15f : 7f)*scale) + 9f*scale;
+                HudLabel(used++, screen.x, screen.y+gap, "G"+points.Number(i).ToString("00"),
+                    locked ? selected : MarkerColor, scale);
+                if (!locked) continue;
+                float distance = (points[i].ToLocalPosition()-aircraft.transform.position).magnitude;
+                HudLabel(used++, screen.x, screen.y-gap, UnitConverter.DistanceReading(distance), selected, scale);
+            }
+            for (int i = used; i < labels.Count; i++) labels[i].gameObject.SetActive(false);
+        }
+        catch (System.Exception ex)
+        {
+            labelError = true;
+            ClearLabels();
+            Logger.LogWarning("Using fallback marker text: " + ex.Message);
+        }
+    }
+
+    void HudLabel(int index, float x, float y, string value, Color tint, float scale)
+    {
+        if (index == labels.Count)
+        {
+            var go = new GameObject("Point text", typeof(RectTransform));
+            go.transform.SetParent(labelCanvas.transform, false);
+            var item = go.AddComponent<TMPro.TextMeshProUGUI>();
+            item.raycastTarget = false;
+            item.alignment = TMPro.TextAlignmentOptions.Center;
+            item.rectTransform.anchorMin = item.rectTransform.anchorMax = Vector2.zero;
+            labels.Add(item);
+        }
+        var text = labels[index];
+        text.gameObject.SetActive(true);
+        text.font = targetStyle.font;
+        text.fontStyle = targetStyle.fontStyle;
+        text.characterSpacing = targetStyle.characterSpacing;
+        text.fontSize = Mathf.Round(14f*scale);
+        text.rectTransform.sizeDelta = new Vector2(140,24)*scale;
+        text.rectTransform.anchoredPosition = new Vector2(x,y);
+        text.color = tint;
+        text.text = value;
+    }
+
+    void MapFont(UnityEngine.UI.Text source)
+    {
+        symbology.font = source ? source.font : GUI.skin.label.font;
+        symbology.fontStyle = source ? source.fontStyle : FontStyle.Normal;
+    }
     static void Stroke(float x, float y, float w, float h)
     {
         GUI.DrawTexture(new Rect(x, y, w, h), Texture2D.whiteTexture);
@@ -472,14 +596,14 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             symbology.padding = new RectOffset();
         }
         symbology.fontSize = Mathf.Clamp(Mathf.RoundToInt(Screen.height / 77f), 13, 21);
-        Color hud = new Color(.69f,1f,.79f,.96f);
+        Color hud = MarkerColor;
         Color selected = Color.Lerp(PointMonitor.SelectionColor(), hud, .88f);
         for (int i = 0; i < results.Length; i++)
             if (results[i] != null && Time.time < resultExpiry[i])
                 Caption(24, 136 + i * 24, results[i], hud);
         if (notice != null && Time.unscaledTime < expiry)
             Caption(24, 78, notice, hud);
-        float scale = Mathf.Clamp(Screen.height / 1125f, .75f, 2f);
+        float scale = MarkerScale;
         symbology.fontSize = Mathf.RoundToInt(14f * scale);
         symbology.alignment = TextAnchor.MiddleCenter;
         for (int i = 0; i < points.Count; i++)
@@ -493,17 +617,21 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             float r = Mathf.Round((locked ? 15f : 7f) * scale);
             string id = "G" + points.Number(i).ToString("00");
             Square(screen.x,y,r,Mathf.Max(1f, (locked ? 1.7f : 1.4f) * scale),locked);
+            if (!DynamicMap.mapMaximized && labelCanvas && labelCanvas.enabled) continue;
+            MapFont(mapName);
             if (locked)
             {
                 float h = 18f * scale;
                 GUI.Label(new Rect(screen.x-60,y-r-h,120,h), id, symbology);
                 float range = (points[i].ToLocalPosition() - aircraft.transform.position).magnitude;
+                MapFont(mapRange);
                 GUI.Label(new Rect(screen.x-60,y+r,120,h), UnitConverter.DistanceReading(range), symbology);
             }
             if (!locked && (DynamicMap.mapMaximized || points.Active == i))
                 GUI.Label(new Rect(screen.x-45,y-r-18*scale,90,18*scale), id, symbology);
         }
         symbology.alignment = TextAnchor.UpperLeft;
+        MapFont(null);
         GUI.color = old;
     }
 }
