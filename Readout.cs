@@ -66,6 +66,11 @@ internal struct PointBounds
 
 internal static class Readout
 {
+    public static string PointInfo(int id, string range)
+    {
+        return "G" + id.ToString("00") + "\n\n\n" + range;
+    }
+
     public static bool Valid(float value) { return value > 0 && !float.IsInfinity(value); }
 
     public static string Eta(float distance, float closing)

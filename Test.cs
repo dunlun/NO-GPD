@@ -93,6 +93,8 @@ class Test
         Check(Compatibility.Atlatl("AGM-76", "AGM-76 Atlatl"));
         Check(!Compatibility.Atlatl("AGM-76", "other") && !Compatibility.Atlatl("AGM-48", "AGM-76 Atlatl"));
         Check(!Readout.Valid(float.NaN) && !Readout.Valid(float.PositiveInfinity));
+        Check(Readout.PointInfo(2,"15km") == "G02\n\n\n15km");
+        Check(Readout.PointInfo(110,"750m") == "G110\n\n\n750m");
         var watch = new ImpactWatch<object, int>();
         object first = new object(), second = new object();
         watch.Add(first, 4, 420, 0);

@@ -1,7 +1,8 @@
-param([string]$Game = 'E:\SteamLibrary\steamapps\common\Nuclear Option')
+param([string]$Game = 'E:\SteamLibrary\steamapps\common\Nuclear Option',
+    [string]$Compiler = "$env:LOCALAPPDATA\Temp\opencode\gpd-roslyn\tasks\net472\csc.exe")
 $ErrorActionPreference = 'Stop'
 $out = (New-Item -ItemType Directory -Force "$PSScriptRoot\bin").FullName
-$compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if (!(Test-Path $Compiler)) { throw 'Set -Compiler to Roslyn csc.exe (Microsoft.Net.Compilers.Toolset 4.8.0, tasks/net472).' }
 & $compiler /nologo "/out:$out\Test.exe" "$PSScriptRoot\Points.cs" "$PSScriptRoot\Test.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs" "$PSScriptRoot\Readout.cs"
 if ($LASTEXITCODE) { throw 'Test build failed' }
 & "$out\Test.exe"
@@ -9,7 +10,7 @@ if ($LASTEXITCODE) { throw 'Tests failed' }
 $modules = 'mscorlib','System','System.Core','netstandard','UnityEngine','UnityEngine.CoreModule',
     'UnityEngine.InputLegacyModule','UnityEngine.PhysicsModule','UnityEngine.IMGUIModule',
     'UnityEngine.UI','UnityEngine.UIModule','Unity.TextMeshPro','UnityEngine.TextRenderingModule',
-    'Mirage','Mirage.SocketLayer','UniTask','Rewired_Core','Assembly-CSharp'
+    'Mirage','Mirage.SocketLayer','UniTask','Rewired_Core','Unity.Collections','Assembly-CSharp'
 $refs = $modules | ForEach-Object { "/reference:$Game\NuclearOption_Data\Managed\$_.dll" }
 $refs += "/reference:$Game\BepInEx\core\BepInEx.dll"
 $refs += "/reference:$Game\BepInEx\core\0Harmony.dll"
@@ -26,6 +27,17 @@ try {
     $module = $gameAssembly.MainModule
     $missile = $module.GetType('Missile')
     $hud = $module.GetType('CombatHUD')
+    $markers = $module.GetType('NuclearOption.PhysicalHUD.PhysicalHUDMarkerManager')
+    foreach ($field in 'jobHandle','activeMarkers','markerSizeFactor','markerScaleMultiplier','cachedSelectedColor') {
+        if ($markers.Fields.Name -notcontains $field) { throw "Missing native marker field: $field" }
+    }
+    $hmd = $module.GetType('NuclearOption.PhysicalHUD.PhysicalHMDCenter')
+    if ($markers.Methods.Name -notcontains 'Refresh' -or
+        $hmd.Methods.Name -notcontains 'UpdateTargetInfo' -or
+        $hmd.Fields.FullName -notcontains 'TMPro.TextMeshPro NuclearOption.PhysicalHUD.PhysicalHMDCenter::targetInfo' -or
+        $hud.Methods.FullName -notcontains 'System.Boolean CombatHUD::ShowTargetInfo()') {
+        throw 'Native marker rendering or target text API changed'
+    }
     $selector = $module.GetType('TargetListSelector')
     $item = $module.GetType('TargetListSelector_UnitItem')
     if ($selector.Fields.Name -notcontains 'container' -or $selector.Fields.Name -notcontains 'unitPrefab' -or
@@ -92,7 +104,7 @@ try {
 foreach ($name in $profiles.Keys) {
     $folder = (New-Item -ItemType Directory -Force "$out\$name").FullName
     $dll = "$folder\NO-GPD.dll"
-    & $compiler /nologo /noconfig /nostdlib /target:library "/define:$($profiles[$name])" "/out:$dll" @refs "$PSScriptRoot\Points.cs" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Profile.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs" "$PSScriptRoot\PointMonitor.cs" "$PSScriptRoot\Readout.cs" "$PSScriptRoot\PointList.cs" "$PSScriptRoot\NativeDisplay.cs"
+    & $compiler /nologo /noconfig /nostdlib /target:library "/define:$($profiles[$name])" "/out:$dll" @refs "$PSScriptRoot\Points.cs" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Profile.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs" "$PSScriptRoot\PointMonitor.cs" "$PSScriptRoot\Readout.cs" "$PSScriptRoot\PointList.cs" "$PSScriptRoot\NativeDisplay.cs" "$PSScriptRoot\NativeMarkers.cs"
     if ($LASTEXITCODE) { throw "Plugin build failed: $name" }
 
     # Verify the compiled plugin without launching Unity or loading either add-on.

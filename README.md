@@ -1,4 +1,4 @@
-# NO-GPD 0.6.2
+# NO-GPD 0.6.3
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -31,11 +31,14 @@ Hold **Select** to add nearby points once at the game's hold threshold.
 The radius around the map pointer or cockpit reticle defaults to 100 screen
 pixels (`Selection.HoldRadius`, 16–300). Existing selections keep their order;
 new points follow in placement order. Zoom in to narrow the area on the map.
-Overlapping captions collapse to e.g. `G01 +2`. The range belongs to G01;
+Overlapping map captions collapse to e.g. `G01 +2`. The range belongs to G01;
 the count reflects nearby captions, not the number selected. Squares stay
 at their actual locations. Check the TGT page for individual selections.
-Selected markers use pale green crossed squares with ID above and range below.
-The cockpit uses the game's target-info font and spacing. Map labels use the
+The physical cockpit HUD renders selected points through the game's marker
+job and atlas using the BLD icon, with the generic target sprite as fallback.
+The legacy HUD uses the same sprite on UI images. As with unit targets, the
+game's target-info field labels the first selection only, with the ID above
+and distance below. Unselected squares stay hollow. Map labels use the
 target marker's name and range fonts when available.
 Native unit targets take priority. With only point targets selected, tap the
 game's Unselect (`Cancel`) binding to drop the last selection or hold it to
@@ -143,7 +146,8 @@ targets is allowed and compare against a release with the queue off.
 
 ## Build and verify
 
-Run `.\build.ps1 -Game 'E:\SteamLibrary\steamapps\common\Nuclear Option'`
+Use Roslyn from Microsoft.Net.Compilers.Toolset 4.8.0 for Unity.Collections.
+Run `.\build.ps1 -Compiler 'path\to\tasks\net472\csc.exe' -Game 'E:\SteamLibrary\steamapps\common\Nuclear Option'`
 in Windows PowerShell. The script runs list tests, compiles all four profiles,
 checks the dependency metadata, and creates archives in `dist`. It never
 installs them. `bin/NO-GPD.dll` is the vanilla build.
