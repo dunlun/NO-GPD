@@ -1,4 +1,4 @@
-# NO-GPD 0.8.2
+# NO-GPD 0.9.0
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -20,6 +20,17 @@ The profile determines BepInEx dependency checks and load order. All builds
 use the game's map and camera APIs. In-game compatibility remains unverified.
 
 ## Controls
+
+With NO-HOTAS 0.7.0 or later, open **Settings > HOTAS > Mods** and choose
+your device. Bind **GPD Place**, **GPD Cycle**, **GPD Remove** or **GPD Clear all**
+by clicking Unbound, pressing a button and choosing Apply. Clear all deletes
+every marker in one press. These actions start unbound. Native Select and
+Cancel are still game bindings. Keyboard controls work without NO-HOTAS.
+
+The cockpit prepares the first label once the flight HUD exists. The first
+successful placement per aircraft logs pick time, elapsed time through label
+updates and the frame interval in BepInEx/LogOutput.log (`First marker:`).
+The frame interval includes work outside the plugin.
 
 Press `G` (configurable as `Keys.Place`) once per marker on the enlarged map
 or at the cockpit reticle. New markers appear as hollow squares.

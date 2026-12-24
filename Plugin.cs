@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.8.2")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.9.0")]
 public sealed partial class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -19,6 +19,14 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     float nextRelease, releaseDeadline;
     bool continuing;
     ConfigEntry<KeyCode> place, cycle, remove;
+    System.Func<bool> placeButton, cycleButton, removeButton, clearButton;
+    public void RegisterNoHotas(System.Func<string,string,System.Func<bool>> bind)
+    {
+        placeButton = bind("GPD Place", place.Value.ToString());
+        cycleButton = bind("GPD Cycle", cycle.Value.ToString());
+        removeButton = bind("GPD Remove", remove.Value.ToString());
+        clearButton = bind("GPD Clear all", "Ctrl+" + remove.Value);
+    }
     static GroundPointDesignator instance;
     Harmony harmony;
     Aircraft aircraft;
@@ -553,6 +561,19 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     {
         UpdateFlight();
         UpdateLabels();
+        if (placementStart != 0)
+        {
+            long start = placementStart;
+            placementStart = 0;
+            markerMs = ElapsedMs(start);
+            reportFrame = true;
+        }
+        else if (reportFrame)
+        {
+            reportFrame = false;
+            Logger.LogInfo("First marker: pick " + pickMs.ToString("F2") + " ms; through labels " +
+                markerMs.ToString("F2") + " ms; frame interval " + (Time.unscaledDeltaTime*1000).ToString("F2") + " ms");
+        }
         UpdatePointList();
     }
 
@@ -622,6 +643,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             System.Array.Clear(results, 0, results.Length);
             notice = null;
             aircraft = current;
+            firstPlacement = true;
             checkedStation = null;
             bombingStation = null;
             bombingRevision = -1;
@@ -653,24 +675,38 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         }
     }
 
+    bool firstPlacement, reportFrame;
+    long placementStart;
+    double pickMs, markerMs;
+    static double ElapsedMs(long start)
+    {
+        return (System.Diagnostics.Stopwatch.GetTimestamp()-start)*1000.0/System.Diagnostics.Stopwatch.Frequency;
+    }
+
     void ReadMarkerKeys()
     {
         if (!aircraft || !DynamicMap.i || Time.timeScale <= 0 ||
             (!DynamicMap.mapMaximized && !Cockpit())) return;
         if (TextFocused()) return;
-        if (Input.GetKeyDown(remove.Value))
+        bool deleting = Input.GetKeyDown(remove.Value);
+        if ((deleting && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))) ||
+            (clearButton != null && clearButton())) points.Clear();
+        else if (deleting || (removeButton != null && removeButton())) points.RemoveActive();
+        else if (Input.GetKeyDown(cycle.Value) || (cycleButton != null && cycleButton())) points.Next();
+        else if (Input.GetKeyDown(place.Value) || (placeButton != null && placeButton()))
         {
-            if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)) points.Clear();
-            else points.RemoveActive();
-        }
-        else if (Input.GetKeyDown(cycle.Value)) points.Next();
-        else if (Input.GetKeyDown(place.Value))
-        {
+            long start = firstPlacement ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             GlobalPosition point;
             if (!Pick(out point))
             {
                 Notify("No ground point");
                 return;
+            }
+            if (firstPlacement)
+            {
+                firstPlacement = false;
+                placementStart = start;
+                pickMs = ElapsedMs(start);
             }
             points.Place(point);
             Notify("Placed G" + points.Number(points.Count - 1).ToString("00"));
@@ -755,7 +791,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         }
         try
         {
-            if (points.Count > 0 && mapTemplate != DynamicMap.i.targetMarker)
+            if (mapTemplate != DynamicMap.i.targetMarker)
             {
                 mapTemplate = DynamicMap.i.targetMarker;
                 var marker = mapTemplate ? mapTemplate.GetComponentInChildren<TargetMarker>(true) : null;
@@ -766,7 +802,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
                 }
             }
             Camera cam = Cockpit();
-            if (points.Count == 0 || DynamicMap.mapMaximized || !cam || !CombatHUD.i)
+            if ((points.Count == 0 && labelCanvas) || DynamicMap.mapMaximized || !cam || !CombatHUD.i)
             {
                 if (labelCanvas) labelCanvas.enabled = false;
                 return;
@@ -785,7 +821,13 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
                 labelCanvas = new GameObject("GPD labels", typeof(Canvas)).GetComponent<Canvas>();
                 labelCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
                 labelCanvas.sortingOrder = 100;
+                // Build the first pooled TMP label only after the flight HUD exists.
+                // No dummy point, map selection, or visible text is created.
+                HudLabel(0,-500,-500,"G0123456789",Color.clear,MarkerScale);
+                labels[0].ForceMeshUpdate();
+                labels[0].gameObject.SetActive(false);
                 Logger.LogInfo("Marker font: " + targetStyle.font.name);
+                if (points.Count == 0) { labelCanvas.enabled = false; return; }
             }
             labelCanvas.enabled = true;
             int used = 0;
