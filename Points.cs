@@ -19,6 +19,7 @@ internal sealed class Points<T>
     public T this[int index] { get { return items[index].Value; } }
     public int Number(int index) { return items[index].Id; }
     public bool Selected(int index) { return selected.Contains(items[index]); }
+    public T Selection(int index) { return selected[index].Value; }
 
     public void Place(T value)
     {

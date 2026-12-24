@@ -1,4 +1,4 @@
-# NO-GPD 0.3.3
+# NO-GPD 0.3.4
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player FS-12 point delivery for PAB-80LR. Multiplayer
@@ -22,9 +22,9 @@ use the game's map and camera APIs. In-game compatibility remains unverified.
 ## Controls
 
 Press `G` (configurable as `Keys.Place`) once per marker on the enlarged map
-or at the cockpit reticle. New markers appear as small crosses.
+or at the cockpit reticle. New markers appear as hollow squares.
 In a single-player FS-12 with no native targets, tap the game's **Select**
-binding over a marker cross to toggle its selection. Empty ground is ignored.
+binding over a marker to toggle its selection. Empty ground is ignored.
 Selected markers use pale green crossed squares with ID above and range below.
 Native unit targets take priority. With only point targets selected, tap the
 game's Unselect (`Cancel`) binding to drop the last selection or hold it to
@@ -37,7 +37,9 @@ mods; rebind conflicts in `BepInEx/config/local.no.gpd.cfg`.
 
 ## Target camera and impact checks
 
-The aircraft target camera follows the next selected point. When the selection
+The aircraft target camera frames all selected points, with one box per point.
+Group readouts refer to the center of the selection bounds. The native camera
+zoom limits apply. A single selection restores the close view. When the selection
 queue empties, it watches the oldest outstanding assignment, including five
 seconds after detonation. Native targets and the landing camera take priority.
 The cockpit head view remains independent. `POINT Gxx` identifies the requested
@@ -63,7 +65,7 @@ callback have no result. Observation expires after five minutes per bomb.
 1. Fly an FS-12 with PAB-80LR in an ongoing single-player mission. Clear native targets.
 2. Press G at three separate locations. Tap Select on empty ground and confirm
    no marker is created or selected.
-3. With gear up, select G02, then G01. Check `NEXT G02 / 2 LEFT` and the target camera.
+3. With gear up, select G02, then G01. Check for `2 POINTS` and two EOTS boxes.
 4. Release normally, once per point. G02 should disappear first, then G01.
    G03 should remain cyan. Removal confirms assignment, not impact.
 5. Watch for both detonation distances. Select G03 and deselect it. It should remain available.

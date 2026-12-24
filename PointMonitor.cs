@@ -9,7 +9,7 @@ internal sealed class PointMonitor
 {
     TargetScreenUI ui;
     TargetCam source;
-    Image box;
+    readonly System.Collections.Generic.List<Image> boxes = new System.Collections.Generic.List<Image>();
     Camera view;
     Vector3 scale;
     float refresh;
@@ -44,8 +44,8 @@ internal sealed class PointMonitor
 
     public void Close()
     {
-        if (box) Object.Destroy(box.gameObject);
-        box = null;
+        foreach (var box in boxes) if (box) Object.Destroy(box.gameObject);
+        boxes.Clear();
         view = null;
         var previous = ui;
         ui = null;
@@ -55,7 +55,7 @@ internal sealed class PointMonitor
             toggle.Invoke(previous, new object[] { false });
     }
 
-    public void Show(Aircraft aircraft, GlobalPosition point, string id,
+    public void Show(Aircraft aircraft, GlobalPosition point, string id, Points<GlobalPosition> points,
         ImpactWatch<Missile,GlobalPosition>.Shot shot)
     {
         var cam = aircraft.targetCam;
@@ -71,29 +71,42 @@ internal sealed class PointMonitor
                 return;
             }
         }
-        if (!box)
+        int count = Mathf.Max(1, points.Remaining);
+        if (!view || boxes.Count < count)
         {
             view = Field<Camera>("cam");
             scale = Field<Vector3>("scaleVector");
             var parent = Field<Transform>("bottomLeft");
             if (!view || !parent) return;
-            var go = new GameObject("GPD lock", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            box = go.GetComponent<Image>();
-            go.layer = parent.gameObject.layer;
-            box.transform.SetParent(parent, false);
-            box.sprite = Field<Sprite>("targetBoxSprite");
-            box.raycastTarget = false;
             var template = Field<GameObject>("targetLockBox");
             var rect = template ? template.transform as RectTransform : null;
-            box.rectTransform.sizeDelta = rect && rect.sizeDelta.x > 0 && rect.sizeDelta.y > 0
+            var size = rect && rect.sizeDelta.x > 0 && rect.sizeDelta.y > 0
                 ? rect.sizeDelta : new Vector2(42,42);
-            box.enabled = box.sprite != null;
-            log("EOTS: bound " + id + ", lock sprite=" + box.enabled + ", canvas active=" +
+            var sprite = Field<Sprite>("targetBoxSprite");
+            while (boxes.Count < count)
+            {
+                var go = new GameObject("GPD lock", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                var box = go.GetComponent<Image>();
+                boxes.Add(box);
+                go.layer = parent.gameObject.layer;
+                box.transform.SetParent(parent, false);
+                box.sprite = sprite;
+                box.raycastTarget = false;
+                box.rectTransform.sizeDelta = size;
+                box.enabled = sprite != null;
+            }
+            log("EOTS: bound " + id + ", lock sprite=" + (sprite != null) + ", canvas active=" +
                 parent.gameObject.activeInHierarchy);
         }
-        Vector3 pixel = view.WorldToScreenPoint(point.ToLocalPosition());
-        box.transform.localPosition = Vector3.Scale(pixel, scale);
-        box.gameObject.SetActive(pixel.z > 0);
+        for (int i = 0; i < boxes.Count; i++)
+        {
+            var box = boxes[i];
+            if (i >= count) { box.gameObject.SetActive(false); continue; }
+            var location = points.Remaining == 0 ? point : points.Selection(i);
+            Vector3 pixel = view.WorldToScreenPoint(location.ToLocalPosition());
+            box.transform.localPosition = Vector3.Scale(pixel, scale);
+            box.gameObject.SetActive(pixel.z > 0);
+        }
         bool hidden = !Field<bool>("displayingInfo");
         bool impact = shot != null && shot.Ended;
         if (!hidden && label == id && observing == (shot != null) && ended == impact && Time.time < refresh) return;
@@ -104,9 +117,10 @@ internal sealed class PointMonitor
         label = id;
         observing = shot != null;
         ended = impact;
-        box.color = Color.Lerp(SelectionColor(), new Color(.69f,1f,.79f), .88f);
+        var tint = Color.Lerp(SelectionColor(), new Color(.69f,1f,.79f), .88f);
+        foreach (var box in boxes) box.color = tint;
         Vector3 offset = point.ToLocalPosition() - aircraft.transform.position;
-        Text("typeText", "POINT " + id);
+        Text("typeText", count > 1 ? id : "POINT " + id);
         Field<TextMeshProUGUI>("typeText").color = Color.white;
         Text("pilotText", "");
         Text("distance", "RNG " + UnitConverter.DistanceReading(cam.GetDist()));

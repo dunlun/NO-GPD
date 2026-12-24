@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.3.3")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.3.4")]
 public sealed class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -24,6 +24,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
     readonly ImpactWatch<Missile, GlobalPosition> watch = new ImpactWatch<Missile, GlobalPosition>();
     TargetCam directing;
     GlobalPosition cameraPoint;
+    float cameraSize;
     string cameraLabel;
     readonly string[] results = new string[4];
     readonly float[] resultExpiry = new float[4];
@@ -250,7 +251,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         var self = instance;
         if (!self || !ReferenceEquals(__instance, self.directing) || targets.Count != 0) return true;
         position = self.cameraPoint;
-        size = 90f;
+        size = self.cameraSize;
         return false;
     }
 
@@ -266,10 +267,22 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         if (cameraFailed || !instance || !aircraft.targetCam || aircraft.gearDeployed ||
             !CombatHUD.i || CombatHUD.i.HasTargets) return;
         int number;
+        cameraSize = 90f;
         if (points.Remaining > 0)
         {
-            cameraPoint = points[points.Active];
+            cameraPoint = points.Selection(0);
             number = points.Number(points.Active);
+            if (points.Remaining > 1)
+            {
+                var bounds = new PointBounds();
+                for (int i = 0; i < points.Remaining; i++)
+                {
+                    var p = points.Selection(i);
+                    bounds.Add(p.x, p.y, p.z);
+                }
+                cameraPoint = new GlobalPosition(bounds.X, bounds.Y, bounds.Z);
+                cameraSize = bounds.Size;
+            }
         }
         else
         {
@@ -282,7 +295,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         try
         {
             directing.SetTargetCam();
-            cameraLabel = "G" + number.ToString("00");
+            cameraLabel = points.Remaining > 1 ? points.Remaining + " POINTS" : "G" + number.ToString("00");
         }
         catch (System.Exception ex)
         {
@@ -352,7 +365,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             try
             {
                 if (monitor == null) monitor = new PointMonitor(message => Logger.LogInfo(message));
-                monitor.Show(aircraft, cameraPoint, cameraLabel, points.Remaining == 0 ? watch.First : null);
+                monitor.Show(aircraft, cameraPoint, cameraLabel, points, points.Remaining == 0 ? watch.First : null);
             }
             catch (System.Exception ex)
             {
@@ -426,12 +439,13 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         GUI.Label(new Rect(x,y,430,26), text, symbology);
     }
 
-    static void CrossedSquare(float x, float y, float radius, float width)
+    static void Square(float x, float y, float radius, float width, bool crossed)
     {
         Stroke(x-radius,y-radius,2*radius,width);
         Stroke(x-radius,y+radius-width,2*radius,width);
         Stroke(x-radius,y-radius,width,2*radius);
         Stroke(x+radius-width,y-radius,width,2*radius);
+        if (!crossed) return;
         var original = GUI.matrix;
         var pivot = new Vector2(x,y);
         float half = (radius-width)*1.414214f;
@@ -476,20 +490,15 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             Color tint = locked ? selected : hud;
             GUI.color = tint;
             float y = Screen.height - screen.y;
-            float r = locked ? Mathf.Round(15f * scale) : Mathf.Round(4f * scale);
+            float r = Mathf.Round((locked ? 15f : 7f) * scale);
             string id = "G" + points.Number(i).ToString("00");
+            Square(screen.x,y,r,Mathf.Max(1f, (locked ? 1.7f : 1.4f) * scale),locked);
             if (locked)
             {
-                CrossedSquare(screen.x,y,r,Mathf.Max(1f, 1.7f * scale));
                 float h = 18f * scale;
                 GUI.Label(new Rect(screen.x-60,y-r-h,120,h), id, symbology);
                 float range = (points[i].ToLocalPosition() - aircraft.transform.position).magnitude;
                 GUI.Label(new Rect(screen.x-60,y+r,120,h), UnitConverter.DistanceReading(range), symbology);
-            }
-            else
-            {
-                Stroke(screen.x-r,y-1,2*r,2);
-                Stroke(screen.x-1,y-r,2,2*r);
             }
             if (!locked && (DynamicMap.mapMaximized || points.Active == i))
                 GUI.Label(new Rect(screen.x-45,y-r-18*scale,90,18*scale), id, symbology);
