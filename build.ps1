@@ -26,6 +26,12 @@ try {
     $module = $gameAssembly.MainModule
     $missile = $module.GetType('Missile')
     $hud = $module.GetType('CombatHUD')
+    $selector = $module.GetType('TargetListSelector')
+    $item = $module.GetType('TargetListSelector_UnitItem')
+    if ($selector.Fields.Name -notcontains 'container' -or $selector.Fields.Name -notcontains 'unitPrefab' -or
+        $item.Fields.Name -notcontains 'unitName' -or $item.Fields.Name -notcontains 'unitDist') {
+        throw 'Target list layout fields changed'
+    }
     $marker = $module.GetType('TargetMarker')
     if ($hud.Fields.FullName -notcontains 'TMPro.TextMeshProUGUI CombatHUD::targetInfo' -or
         $marker.Fields.FullName -notcontains 'UnityEngine.UI.Text TargetMarker::infoName' -or
@@ -70,7 +76,7 @@ try {
 foreach ($name in $profiles.Keys) {
     $folder = (New-Item -ItemType Directory -Force "$out\$name").FullName
     $dll = "$folder\NO-GPD.dll"
-    & $compiler /nologo /noconfig /nostdlib /target:library "/define:$($profiles[$name])" "/out:$dll" @refs "$PSScriptRoot\Points.cs" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Profile.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs" "$PSScriptRoot\PointMonitor.cs" "$PSScriptRoot\Readout.cs"
+    & $compiler /nologo /noconfig /nostdlib /target:library "/define:$($profiles[$name])" "/out:$dll" @refs "$PSScriptRoot\Points.cs" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Profile.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs" "$PSScriptRoot\PointMonitor.cs" "$PSScriptRoot\Readout.cs" "$PSScriptRoot\PointList.cs"
     if ($LASTEXITCODE) { throw "Plugin build failed: $name" }
 
     # Verify the compiled plugin without launching Unity or loading either add-on.

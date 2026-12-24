@@ -38,6 +38,15 @@ internal sealed class Points<T>
     }
 
     public void Cancel() { if (Remaining > 0) Revision++; selected.Clear(); }
+    public bool DeselectNumber(int number)
+    {
+        int index = selected.FindIndex(marker => marker.Id == number);
+        if (index < 0) return false;
+        cursor = items.IndexOf(selected[index]);
+        selected.RemoveAt(index);
+        Revision++;
+        return true;
+    }
     public void DeselectLast()
     {
         if (Remaining > 0) { Revision++; selected.RemoveAt(Remaining - 1); }

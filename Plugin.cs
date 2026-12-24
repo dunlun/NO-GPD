@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.4.0")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.5.0")]
 public sealed class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -35,6 +35,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
     bool cameraFailed;
     PointMonitor monitor;
     bool monitorFailed;
+    PointList pointList;
+    bool listFailed;
 
     void Awake()
     {
@@ -162,6 +164,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
 
     void OnDestroy()
     {
+        if (pointList != null) pointList.Clear();
         ClearLabels();
         CloseMonitor();
         instance = null;
@@ -394,6 +397,40 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
     {
         UpdateFlight();
         UpdateLabels();
+        UpdatePointList();
+    }
+
+    void DeselectRow(int number)
+    {
+        if (!aircraft || !InSoloFlight() || !points.DeselectNumber(number)) return;
+        if (points.Remaining == 0 && watch.First == null && cameraLabel != null &&
+            aircraft.targetCam && !aircraft.gearDeployed && CombatHUD.i && !CombatHUD.i.HasTargets)
+            aircraft.targetCam.CancelTarget();
+        Notify("Deselected G" + number.ToString("00"));
+    }
+
+    void UpdatePointList()
+    {
+        if (!aircraft || !InSoloFlight() || points.Remaining == 0)
+        {
+            if (pointList != null) pointList.Clear();
+            pointList = null;
+            if (!aircraft) listFailed = false;
+            return;
+        }
+        if (listFailed) return;
+        try
+        {
+            if (pointList == null) pointList = new PointList(DeselectRow, message => Logger.LogInfo(message));
+            pointList.Sync(points, aircraft);
+        }
+        catch (System.Exception ex)
+        {
+            listFailed = true;
+            if (pointList != null) pointList.Clear();
+            pointList = null;
+            Logger.LogWarning("Point list disabled for this flight: " + ex);
+        }
     }
 
     void UpdateFlight()

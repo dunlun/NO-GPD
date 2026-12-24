@@ -17,6 +17,11 @@ class Test
         list.Toggle(0);
         list.Place(40);
         Check(list.Selection(0) == 20 && list.Selection(1) == 10);
+        int revision = list.Revision;
+        Check(list.DeselectNumber(1) && list.Revision != revision);
+        Check(!list.DeselectNumber(1) && !list.DeselectNumber(99));
+        Check(list.Count == 4 && list.Remaining == 1 && list.SelectionNumber(0) == 2);
+        list.Toggle(0);
         var frame = new PointBounds();
         frame.Add(-150, 100, -200);
         Check(frame.Size == 90 && frame.X == -150);

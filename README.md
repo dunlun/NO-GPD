@@ -1,4 +1,4 @@
-# NO-GPD 0.4.0
+# NO-GPD 0.5.0
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player FS-12 point delivery. Multiplayer
@@ -31,6 +31,12 @@ target marker's name and range fonts when available.
 Native unit targets take priority. With only point targets selected, tap the
 game's Unselect (`Cancel`) binding to drop the last selection or hold it to
 drop all selections. Both actions retain the markers for later use.
+
+The tactical map's target list shows selected points in selection order.
+Each row displays the point ID and aircraft-to-point range in game units.
+Click a point row to deselect it without deleting the marker. Point rows
+are display-only additions to the native list container; they do not
+register a game unit or change the game's reconnaissance state.
 
 `]` cancels selection and cycles the editing cursor. `Backspace` removes the
 active marker and `Ctrl+Backspace` clears all markers. F7 is unused.
@@ -83,9 +89,12 @@ callback have no result. Observation expires after five minutes per bomb.
 2. Press G at three separate locations. Tap Select on empty ground and confirm
    no marker is created or selected.
 3. With gear up, select G02, then G01. Check for `2 POINTS` and two EOTS boxes.
-4. Press Fire once. With two or more loaded rounds, expect G02 then G01.
+4. Open the target list and check for G02 followed by G01. Click G01.
+   Verify that G02 remains selected and G01 is hollow. Reselect G01 and
+   reopen the list; each point should appear once.
+5. Press Fire once. With two or more loaded rounds, expect G02 then G01.
    Both remain selected; G03 stays hollow. Holding Fire should not repeat.
-5. After release, unselect all and verify that all three markers remain.
+6. After release, unselect all and verify that all three markers remain.
    Select just G03 and check that one press releases only one round.
 
 If assignment fails, check BepInEx for `Native Select, target camera and single-player release hooks ready`
