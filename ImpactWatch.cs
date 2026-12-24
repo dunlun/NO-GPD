@@ -16,6 +16,13 @@ internal sealed class ImpactWatch<T, P> where T : class
 
     readonly List<Shot> shots = new List<Shot>();
     public Shot First { get { return shots.Count == 0 ? null : shots[0]; } }
+    public Shot Latest(int number, P point)
+    {
+        for (int i = shots.Count - 1; i >= 0; i--)
+            if (shots[i].Number == number && EqualityComparer<P>.Default.Equals(shots[i].Point, point))
+                return shots[i];
+        return null;
+    }
     public void Clear() { shots.Clear(); }
     public void Add(T obj, int number, P point, float now)
     {

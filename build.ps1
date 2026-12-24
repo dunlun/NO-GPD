@@ -57,7 +57,10 @@ try {
         $module.GetType('DynamicMap').Methods.Name -notcontains 'SelectFromMap') {
         throw 'Game API changed; review the Harmony hooks.'
     }
-    foreach ($type in 'OpticalSeeker','OpticalSeekerBomb') {
+    if ($module.GetType('WeaponManager').Methods.FullName -notcontains 'System.Void WeaponManager::Fire()') {
+        throw 'Weapon release API changed'
+    }
+    foreach ($type in 'OpticalSeeker','OpticalSeekerBomb','LaserSeeker') {
         $fields = $module.GetType($type).Fields.FullName
         if ($fields -notcontains "GlobalPosition ${type}::knownPos" -or
             $fields -notcontains "UnityEngine.Vector3 ${type}::knownVel") { throw "Changed seeker: $type" }

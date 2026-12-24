@@ -9,10 +9,14 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.3.5")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.4.0")]
 public sealed class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
+    readonly Salvo salvo = new Salvo();
+    WeaponStation salvoStation;
+    float nextRelease, releaseDeadline;
+    bool continuing;
     ConfigEntry<KeyCode> place, cycle, remove;
     static GroundPointDesignator instance;
     Harmony harmony;
@@ -41,6 +45,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         try
         {
             harmony = new Harmony("local.no.gpd");
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(WeaponManager), "Fire"),
+                prefix: Hook("BeforeFire"));
             harmony.Patch(AccessTools.DeclaredMethod(typeof(Missile), "LocalStart"),
                 postfix: Hook("AfterLocalStart"));
             harmony.Patch(AccessTools.Method(typeof(CombatHUD), "TargetSelect"),
@@ -175,12 +181,63 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         Logger.LogInfo(notice);
     }
 
+    static bool BeforeFire(WeaponManager __instance)
+    {
+        var self = instance;
+        if (!self || !InSoloFlight() || !self.aircraft || self.aircraft.disabled ||
+            self.aircraft.weaponManager != __instance || self.continuing) return true;
+        if (!self.salvo.Active && !self.salvo.Latched && self.points.Remaining == 0) return true;
+        var station = __instance.currentWeaponStation;
+        if (self.salvo.Active || self.salvo.Latched) return false;
+        if (station == null || __instance.GetTargetList().Count != 0 ||
+            GameManager.playerInput == null || !GameManager.playerInput.GetButton("Fire")) return true;
+        var info = station.WeaponInfo;
+        if (!info || info.gun || info.nuclear || info.fireInterval <= 0 ||
+            !Compatibility.SupportsPoints(info.shortName, info.weaponName)) return true;
+        if (!station.Ready() || station.SafetyIsOn(self.aircraft) || station.SalvoInProgress) return true;
+        int loaded = station.GetAmmoLoaded();
+        if (!self.salvo.Start(self.points.Remaining, loaded, self.points.Revision)) return true;
+        self.salvoStation = station;
+        self.releaseDeadline = Time.time + 2f;
+        self.Logger.LogInfo("Point salvo: " + self.salvo.Limit + " rounds for " +
+            self.points.Remaining + " points; station=" + info.shortName);
+        return true;
+    }
+
+    void ContinueSalvo()
+    {
+        if (!salvo.Active && !salvo.Latched) return;
+        var input = GameManager.playerInput;
+        if (input == null || !input.GetButton("Fire")) salvo.ReleaseButton();
+        if (!salvo.Active) return;
+        var station = salvoStation;
+        if (!InSoloFlight() || input == null || !aircraft || aircraft.disabled || !aircraft.weaponManager ||
+            aircraft.weaponManager.currentWeaponStation != station || station == null ||
+            points.Revision != salvo.Revision || aircraft.weaponManager.GetTargetList().Count != 0 ||
+            !aircraft.cockpit || aircraft.cockpit.IsDetached() || station.SafetyIsOn(aircraft) ||
+            station.SalvoInProgress || Time.timeScale <= 0 || TextFocused() ||
+            (PlayerSettings.menuWeaponSafety && Cursor.visible) || Time.time > releaseDeadline)
+        {
+            salvo.Stop();
+            Notify("Salvo stopped: " + salvo.Index + " assigned");
+            return;
+        }
+        if (salvo.Waiting || Time.time < nextRelease || !station.Ready()) return;
+        if (station.GetAmmoLoaded() <= 0) { salvo.Stop(); return; }
+        if (!salvo.RequestNext(points.Revision)) return;
+        releaseDeadline = Time.time + 2f;
+        continuing = true;
+        try { aircraft.weaponManager.Fire(); }
+        finally { continuing = false; }
+    }
+
     // The base seeker has already initialized its fallback position. Leave native
     // target acquisition, release checks, flight physics and ammunition intact.
     static void AfterLocalStart(Missile __instance, MissileSeeker ___seeker, Unit ___target)
     {
         var self = instance;
-        if (!self || self.points.Remaining == 0 || !InSoloFlight() || !__instance) return;
+        if (!self || !self.salvo.Waiting || self.points.Revision != self.salvo.Revision ||
+            !InSoloFlight() || !__instance) return;
         try { self.Assign(__instance, ___seeker, ___target); }
         catch (System.Exception ex) { self.Logger.LogError("Release hook: " + ex); }
     }
@@ -198,31 +255,34 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         var info = missile.GetWeaponInfo();
         Logger.LogInfo("Local release: " + (info ? info.shortName + " / " + info.weaponName : "no WeaponInfo")
             + "; seeker=" + (seeker ? seeker.GetType().Name : "none"));
-        if (!info || info.nuclear || !Compatibility.IsPab80(info.shortName, info.weaponName))
+        if (!info || info.nuclear || !Compatibility.SupportsPoints(info.shortName, info.weaponName))
         {
-            Notify("Requires PAB-80LR");
             return;
         }
         if (target || missile.targetID.IsValid)
         {
             points.Cancel();
+            salvo.Stop();
             Notify("Native target: queue cancelled");
             return;
         }
-        if (!(seeker is OpticalSeeker) && !(seeker is OpticalSeekerBomb))
+        if (!(seeker is OpticalSeeker) && !(seeker is OpticalSeekerBomb) && !(seeker is LaserSeeker))
         {
+            salvo.Stop();
             Notify("Unsupported seeker");
             return;
         }
-        int number = points.Number(points.Active);
-        GlobalPosition destination = points[points.Active];
+        int number = points.SelectionNumber(salvo.Index);
+        GlobalPosition destination = points.Selection(salvo.Index);
         var type = seeker.GetType();
         AccessTools.Field(type, "knownPos").SetValue(seeker, destination);
         AccessTools.Field(type, "knownVel").SetValue(seeker, Vector3.zero);
         missile.SetAimpoint(destination, Vector3.zero);
         watch.Add(missile, number, destination, Time.time);
-        points.ConfirmAssignment();
-        Notify("Assigned G" + number.ToString("00") + " / " + points.Remaining + " left");
+        salvo.Confirm();
+        nextRelease = Time.time + salvoStation.WeaponInfo.fireInterval * 1.1f;
+        releaseDeadline = nextRelease + 2f;
+        Notify("Assigned G" + number.ToString("00") + " / " + salvo.Index + " of " + points.Remaining);
     }
 
     static void BeforeDetonation(Missile __instance, bool hitTerrain, bool hitArmor)
@@ -341,6 +401,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         if (GameManager.gameState != GameState.SinglePlayer && GameManager.gameState != GameState.Multiplayer)
         {
             CloseMonitor();
+            salvo.Stop();
+            salvo.ReleaseButton();
             if (!ReferenceEquals(aircraft, null))
             {
                 aircraft = null;
@@ -355,6 +417,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             current = null;
         if (!ReferenceEquals(current, aircraft))
         {
+            salvo.Stop();
+            salvo.ReleaseButton();
             CloseMonitor();
             points.Clear();
             watch.Clear();
@@ -365,6 +429,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             aircraft = current;
         }
         if (aircraft) ReadUnselect();
+        ContinueSalvo();
         UpdateObservation();
         if (cameraLabel == null) CloseMonitor();
         else if (!monitorFailed)
@@ -372,7 +437,9 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             try
             {
                 if (monitor == null) monitor = new PointMonitor(message => Logger.LogInfo(message));
-                monitor.Show(aircraft, cameraPoint, cameraLabel, points, points.Remaining == 0 ? watch.First : null);
+                var shot = points.Remaining == 0 ? watch.First :
+                    (points.Remaining == 1 ? watch.Latest(points.SelectionNumber(0), cameraPoint) : null);
+                monitor.Show(aircraft, cameraPoint, cameraLabel, points, shot);
             }
             catch (System.Exception ex)
             {

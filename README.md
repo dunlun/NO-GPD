@@ -1,7 +1,7 @@
-# NO-GPD 0.3.5
+# NO-GPD 0.4.0
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
-Experimental single-player FS-12 point delivery for PAB-80LR. Multiplayer
+Experimental single-player FS-12 point delivery. Multiplayer
 is markers only; there is no server plugin or point synchronization yet.
 
 ## Choose one client build
@@ -37,6 +37,21 @@ active marker and `Ctrl+Backspace` clears all markers. F7 is unused.
 Changing aircraft clears the list. Key presses also reach the game and other
 mods; rebind conflicts in `BepInEx/config/local.no.gpd.cfg`.
 
+## One press per selection
+
+Press Fire once for one salvo. Each selected point gets one round in selection
+order, subject to loaded ammunition and the station's normal firing interval.
+The next release waits for the previous assignment. Holding Fire does not
+repeat the salvo. Release and press again to reuse the same selection.
+Markers and selections remain after release. Unselect to keep a hollow
+marker, or delete it with Backspace. Changes to the selection, switching
+stations or losing readiness for too long stop the remaining releases.
+
+Start with PAB-80LR. PAB-125, PAB-250, PAB-250LR, AGR-24 and AGM-68 are
+experimental; actual weapon names, release modes and seekers can vary by mod.
+Only non-nuclear, individually launched optical or laser weapons on this list
+are handled. Other weapons retain their normal firing behavior.
+
 ## Target camera and impact checks
 
 The aircraft target camera frames all selected points, with one box per point.
@@ -68,9 +83,10 @@ callback have no result. Observation expires after five minutes per bomb.
 2. Press G at three separate locations. Tap Select on empty ground and confirm
    no marker is created or selected.
 3. With gear up, select G02, then G01. Check for `2 POINTS` and two EOTS boxes.
-4. Release normally, once per point. G02 should disappear first, then G01.
-   G03 should remain cyan. Removal confirms assignment, not impact.
-5. Watch for both detonation distances. Select G03 and deselect it. It should remain available.
+4. Press Fire once. With two or more loaded rounds, expect G02 then G01.
+   Both remain selected; G03 stays hollow. Holding Fire should not repeat.
+5. After release, unselect all and verify that all three markers remain.
+   Select just G03 and check that one press releases only one round.
 
 If assignment fails, check BepInEx for `Native Select, target camera and single-player release hooks ready`
 or `Local release`. Confirm release without native
