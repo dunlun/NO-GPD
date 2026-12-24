@@ -87,6 +87,13 @@ class Test
         Check(groups.Label(2,3) == null);
         Check(Compatibility.SupportsPoints("PAB-80LR") && Compatibility.SupportsPoints("PAB-125"));
         Check(Compatibility.SupportsPoints("AGR-24") && !Compatibility.SupportsPoints("AAM-29"));
+        Check(Compatibility.SupportsPoints("AGM-48") && Compatibility.SupportsPoints("agm_48"));
+        Check(Readout.LaunchHint(100,500,100,500,30,30,80,80) == "IN RANGE");
+        Check(Readout.LaunchHint(100,501,100,500,30,30,80,80) == "OUT OF RANGE");
+        Check(Readout.LaunchHint(99,500,100,500,30,30,80,80) == "TOO CLOSE");
+        Check(Readout.LaunchHint(100,500,100,500,31,30,80,80) == "OUT OF ARC");
+        Check(Readout.LaunchHint(100,500,100,500,30,30,79,80) == "TOO SLOW");
+        Check(Readout.LaunchHint(100,500,100,float.NaN,30,30,80,80) == "RANGE --");
         var watch = new ImpactWatch<object, int>();
         object first = new object(), second = new object();
         watch.Add(first, 4, 420, 0);

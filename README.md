@@ -1,4 +1,4 @@
-# NO-GPD 0.6.0
+# NO-GPD 0.6.1
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -63,13 +63,31 @@ stations or losing readiness for too long stop the remaining releases.
 The FS-12 restriction has been removed. Other player aircraft, including
 helicopters, are experimental. Camera features require a compatible target
 camera and gear-up state. Previous FS-12 flights confirmed PAB-80LR,
-PAB-125 and PAB-250 impacts and PAB-250LR assignment. AGR-24 and AGM-68
-remain unverified.
+PAB-125 and PAB-250 impacts and PAB-250LR assignment. Chicane flights
+confirmed AGR-24 assignments. AGM-48 and AGM-68 need flight verification.
 
-Additional individually launched bombs are detected by optical or laser
-seeker on every mount. Aryx profiles also recognize AryxInertialSeeker
+Additional individually launched weapons are detected by optical or laser
+seeker on the HUD projectile prefab, with launcher definitions as a fallback.
+Aryx profiles also recognize AryxInertialSeeker
 with the expected position fields. These extensions need flight tests.
 Guns and nuclear weapons are excluded.
+
+## Cockpit launch display
+
+With points selected, the HMD overlay shows slant range, minimum and maximum
+range, and a launch hint. Right ticks on the ladder mark the range limits;
+left ticks show the nearest and farthest selected points. The ID, dynamic
+maximum range, NEZ (no-escape zone) and approximate ToF use the farthest
+point. Arc checks include every selected point. Terrain is not considered.
+`NOM` means only the weapon definition's nominal maximum was available.
+`IN RANGE` does not guarantee a hit. For non-gliding bombs ToF uses the
+game's fall-time calculation; otherwise it estimates straight-line time
+at the game's calculated top speed or, if unavailable, aircraft speed.
+It ignores acceleration, drag along the route, turns and climb profiles.
+
+When checking new loadouts, look for `Point station:` in BepInEx/LogOutput.log.
+`POINT UNSUPPORTED` leaves Fire under normal game control. `Unassigned release:`
+records the projectile and seeker when a launch bypasses the point queue.
 
 ## Target camera and impact checks
 

@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.6.0")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.6.1")]
 public sealed class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -233,8 +233,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         if (station == null || __instance.GetTargetList().Count != 0 ||
             GameManager.playerInput == null || !GameManager.playerInput.GetButton("Fire")) return true;
         var info = station.WeaponInfo;
-        if (!info || info.gun || info.nuclear || info.fireInterval <= 0 ||
-            !SupportsStation(station, info)) return true;
+        if (!info || !self.CheckStation(station, info)) return true;
         if (!station.Ready() || station.SafetyIsOn(self.aircraft) || station.SalvoInProgress) return true;
         int loaded = station.GetAmmoLoaded();
         if (!self.salvo.Start(self.points.Remaining, loaded, self.points.Revision)) return true;
@@ -260,22 +259,43 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
 #endif
     }
 
-    static bool SupportsStation(WeaponStation station, WeaponInfo info)
+    WeaponStation checkedStation;
+    WeaponInfo checkedInfo;
+    Missile displayMissile;
+    bool supported;
+
+    bool CheckStation(WeaponStation station, WeaponInfo info)
     {
-        if (Compatibility.SupportsPoints(info.shortName, info.weaponName)) return true;
-        if (station.Weapons == null || station.Weapons.Count == 0) return false;
-        // Verify every mount before opting an unfamiliar loadout into point salvos.
-        foreach (var weapon in station.Weapons)
+        if (checkedStation == station && checkedInfo == info) return supported;
+        checkedStation = station;
+        checkedInfo = info;
+        supported = false;
+        displayMissile = null;
+        try
         {
-            var launcher = weapon as MissileLauncher;
-            if (!launcher || !launcher.missile || !launcher.missile.unitPrefab) return false;
-            var seeker = launcher.missile.unitPrefab.GetComponentInChildren<MissileSeeker>(true);
-            if (AryxInertial(seeker)) continue;
-            if (!(info.bomb || info.glideBomb) ||
-                (!(seeker is OpticalSeeker) && !(seeker is OpticalSeekerBomb) && !(seeker is LaserSeeker)))
-                return false;
+            // Same projectile source as PhysicalHUDMissileState. Some mod mounts
+            // have no MissileLauncher definition or include auxiliary components.
+            var prefab = info.weaponPrefab;
+            if (prefab) displayMissile = prefab.GetComponentInChildren<Missile>(true);
+            if (!displayMissile && station.Weapons != null)
+                foreach (var weapon in station.Weapons)
+                {
+                    var launcher = weapon as MissileLauncher;
+                    if (!launcher || !launcher.missile || !launcher.missile.unitPrefab) continue;
+                    displayMissile = launcher.missile.unitPrefab.GetComponentInChildren<Missile>(true);
+                    if (displayMissile) break;
+                }
+            var seeker = displayMissile ? displayMissile.GetComponentInChildren<MissileSeeker>(true) : null;
+            supported = !info.gun && !info.nuclear && info.fireInterval > 0 &&
+                (Compatibility.SupportsPoints(info.shortName, info.weaponName) ||
+                 AryxInertial(seeker) || seeker is OpticalSeeker || seeker is OpticalSeekerBomb || seeker is LaserSeeker);
+            Logger.LogInfo("Point station: " + info.shortName + " / " + info.weaponName +
+                "; prefab=" + (displayMissile ? displayMissile.name : "none") +
+                "; seeker=" + (seeker ? seeker.GetType().FullName : "none") +
+                "; interval=" + info.fireInterval + "; supported=" + supported);
         }
-        return true;
+        catch (System.Exception ex) { Logger.LogWarning("Station inspection: " + ex.Message); }
+        return supported;
     }
 
     void ContinueSalvo()
@@ -311,8 +331,14 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
     static void AfterLocalStart(Missile __instance, MissileSeeker ___seeker, Unit ___target)
     {
         var self = instance;
-        if (!self || !self.salvo.Waiting || self.points.Revision != self.salvo.Revision ||
-            !InSoloFlight() || !__instance) return;
+        if (!self || !InSoloFlight() || !__instance || self.points.Remaining == 0 ||
+            !self.aircraft || __instance.owner != self.aircraft) return;
+        if (!self.salvo.Waiting || self.points.Revision != self.salvo.Revision)
+        {
+            self.Logger.LogInfo("Unassigned release: " + __instance.name + "; seeker=" +
+                (___seeker ? ___seeker.GetType().FullName : "none"));
+            return;
+        }
         try { self.Assign(__instance, ___seeker, ___target); }
         catch (System.Exception ex) { self.Logger.LogError("Release hook: " + ex); }
     }
@@ -331,8 +357,10 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         Logger.LogInfo("Local release: " + (info ? info.shortName + " / " + info.weaponName : "no WeaponInfo")
             + "; seeker=" + (seeker ? seeker.GetType().Name : "none"));
         if (!info || info.nuclear || !salvoInfo ||
-            (info != salvoInfo && (info.shortName != salvoInfo.shortName || info.weaponName != salvoInfo.weaponName)))
+            (info != salvoInfo && (!info.weaponPrefab || info.weaponPrefab != salvoInfo.weaponPrefab) &&
+             (string.IsNullOrEmpty(info.shortName) || info.shortName != salvoInfo.shortName)))
         {
+            Logger.LogWarning("Release does not match pending station");
             return;
         }
         if (target || missile.targetID.IsValid)
@@ -547,6 +575,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             System.Array.Clear(results, 0, results.Length);
             notice = null;
             aircraft = current;
+            checkedStation = null;
+            launchText = null;
             if (aircraft) Logger.LogInfo("Point controls active: " + aircraft.unitName);
         }
         if (aircraft)
@@ -723,6 +753,19 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
                 float distance = (points[i].ToLocalPosition()-aircraft.transform.position).magnitude;
                 HudLabel(used++, screen.x, screen.y-gap, UnitConverter.DistanceReading(distance), selected, scale);
             }
+            showLadder = false;
+            if (points.Remaining > 0 && InSoloFlight() && !CombatHUD.i.HasTargets && aircraft.weaponManager)
+            {
+                string readout = LaunchReadout();
+                if (readout != null)
+                {
+                    launchX = Mathf.Min(Screen.width*.73f, Screen.width-145*scale);
+                    HudLabel(used, launchX,
+                        Screen.height*.51f, readout, selected, scale);
+                    labels[used++].rectTransform.sizeDelta = new Vector2(280,160)*scale;
+                    showLadder = ladderMax > 0;
+                }
+            }
             for (int i = used; i < labels.Count; i++) labels[i].gameObject.SetActive(false);
         }
         catch (System.Exception ex)
@@ -731,6 +774,104 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             ClearLabels();
             Logger.LogWarning("Using fallback marker text: " + ex.Message);
         }
+    }
+
+    int launchRevision = -1;
+    float launchRefresh;
+    string launchText;
+    WeaponStation launchStation;
+    WeaponInfo launchInfo;
+    bool launchWarned;
+    bool showLadder;
+    float launchX, ladderMin, ladderMax, ladderNear, ladderFar;
+
+    void DrawLadder(float scale, Color color)
+    {
+        float x = launchX - 115*scale, bottom = Screen.height*.49f + 52*scale;
+        float pixels = 104*scale / Mathf.Max(ladderMax, ladderFar);
+        GUI.color = color;
+        Stroke(x, bottom-104*scale, scale, 104*scale);
+        Stroke(x, bottom-ladderMax*pixels, 10*scale, 2*scale);
+        Stroke(x, bottom-ladderMin*pixels, 10*scale, 2*scale);
+        Stroke(x, bottom-ladderMax*pixels, 3*scale, (ladderMax-ladderMin)*pixels);
+        Stroke(x-11*scale, bottom-ladderFar*pixels, 11*scale, 2*scale);
+        Stroke(x-11*scale, bottom-ladderNear*pixels, 11*scale, 2*scale);
+        Stroke(x-11*scale, bottom-ladderFar*pixels, 2*scale, (ladderFar-ladderNear)*pixels);
+    }
+
+    string LaunchReadout()
+    {
+        var station = aircraft.weaponManager.currentWeaponStation;
+        if (station == null || !station.WeaponInfo) return null;
+        var info = station.WeaponInfo;
+        if (launchStation == station && launchInfo == info && launchRevision == points.Revision &&
+            Time.unscaledTime < launchRefresh) return launchText;
+        if (launchStation != station || launchInfo != info) launchWarned = false;
+        launchStation = station;
+        launchInfo = info;
+        launchRevision = points.Revision;
+        launchRefresh = Time.unscaledTime + .2f;
+        launchText = null;
+        ladderMax = 0;
+        try
+        {
+            bool usable = CheckStation(station, info);
+            var origin = aircraft.GlobalPosition();
+            float near = float.MaxValue, far = 0, angle = 0;
+            int index = 0;
+            for (int i = 0; i < points.Remaining; i++)
+            {
+                var delta = points.Selection(i) - origin;
+                float distance = delta.magnitude;
+                near = Mathf.Min(near, distance);
+                if (distance > far) { far = distance; index = i; }
+                angle = Mathf.Max(angle, Vector3.Angle(delta, aircraft.transform.forward));
+            }
+            launchText = info.shortName + "  G" + points.SelectionNumber(index).ToString("00") +
+                "\nRNG " + (points.Remaining > 1 ? UnitConverter.DistanceReading(near) + " - " : "") +
+                UnitConverter.DistanceReading(far);
+            if (!usable) return launchText += "\nPOINT UNSUPPORTED";
+            var limits = info.targetRequirements;
+            float y = points.Selection(index).y;
+            float max = 0, nez = 0;
+            if (displayMissile)
+                max = displayMissile.CalcRange(aircraft.speed, origin.y, y, far, 0, out nez);
+            bool nominal = !Readout.Valid(max);
+            if (nominal) max = limits.maxRange;
+            if (!nominal && max >= limits.minRange)
+            {
+                ladderMin = limits.minRange;
+                ladderMax = max;
+                ladderNear = near;
+                ladderFar = far;
+            }
+            launchText += "\nMIN " + UnitConverter.DistanceReading(limits.minRange) +
+                (nominal ? "  NOM " : "  MAX ") + (Readout.Valid(max) ? UnitConverter.DistanceReading(max) : "--");
+            if (!nominal && Readout.Valid(nez)) launchText += "\nNEZ " + UnitConverter.DistanceReading(nez);
+            string hint = Readout.LaunchHint(near, far, limits.minRange, max, angle,
+                limits.minAlignment, aircraft.speed, limits.minOwnerSpeed);
+            if (station.Ammo <= 0) hint = "EMPTY";
+            else if (station.SafetyIsOn(aircraft)) hint = "SAFE";
+            else if (nominal && hint == "IN RANGE") hint = "NOMINAL ONLY";
+            launchText += "\n" + hint;
+            float seconds = 0;
+            if (info.bomb && !info.glideBomb && aircraft.rb && origin.y > y)
+                seconds = Kinematics.FallTime(origin.y-y, aircraft.rb.linearVelocity.y);
+            else
+            {
+                float speed = displayMissile ? displayMissile.GetTopSpeed(origin.y, y) : 0;
+                if (!Readout.Valid(speed)) speed = aircraft.speed;
+                if (speed > 1) seconds = far / speed;
+            }
+            launchText += "\nToF " + (Readout.Valid(seconds) ? "~" + seconds.ToString("F1") + "s" : "--");
+        }
+        catch (System.Exception ex)
+        {
+            if (!launchWarned) Logger.LogWarning("Launch readout: " + ex);
+            launchWarned = true;
+            launchText += "\nDATA UNAVAILABLE";
+        }
+        return launchText;
     }
 
     void HudLabel(int index, float x, float y, string value, Color tint, float scale)
@@ -810,6 +951,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         symbology.fontSize = Mathf.Clamp(Mathf.RoundToInt(Screen.height / 77f), 13, 21);
         Color hud = MarkerColor;
         Color selected = Color.Lerp(PointMonitor.SelectionColor(), hud, .88f);
+        if (showLadder && points.Remaining > 0 && labelCanvas && labelCanvas.enabled &&
+            !DynamicMap.mapMaximized && InSoloFlight()) DrawLadder(MarkerScale, selected);
         for (int i = 0; i < results.Length; i++)
             if (results[i] != null && Time.time < resultExpiry[i])
                 Caption(24, 136 + i * 24, results[i], hud);

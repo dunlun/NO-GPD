@@ -14,7 +14,7 @@ internal static class Compatibility
             string id = Normalize(label);
             if (id == "PAB80LR" || id == "PRECISIONAERIALBOMB80LONGRANGE" ||
                 id == "PAB125" || id == "PAB250" || id == "PAB250LR" ||
-                id == "AGR24" || id == "AGR24KINGPIN" || id == "AGM68") return true;
+                id == "AGR24" || id == "AGR24KINGPIN" || id == "AGM48" || id == "AGM68") return true;
         }
         return false;
     }
