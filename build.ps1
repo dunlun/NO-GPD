@@ -31,7 +31,7 @@ try {
         $screen.Methods.FullName -notcontains 'System.Void TargetScreenUI::ToggleInfoDisplay(System.Boolean)') {
         throw 'Target display API changed'
     }
-    foreach ($field in 'cam','scaleVector','bottomLeft','targetBoxSprite','displayingInfo','typeText',
+    foreach ($field in 'cam','scaleVector','bottomLeft','targetBoxSprite','displayingInfo','typeText','noLock',
         'pilotText','distance','heading','altitude','rel_altitude','gridText','magText','modeText',
         'bearingText','bearingImg','speed','rel_speed') {
         if ($screen.Fields.Name -notcontains $field) { throw "Missing target screen field: $field" }

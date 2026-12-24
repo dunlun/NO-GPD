@@ -1,4 +1,4 @@
-# NO-GPD 0.3.1
+# NO-GPD 0.3.2
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player FS-12 point delivery for PAB-80LR. Multiplayer
@@ -44,6 +44,8 @@ camera location. Native camera limits and terrain can obscure the view.
 
 The target monitor uses the game's own text fields for slant range, grid,
 bearing, elevation, relative altitude, magnification and camera mode.
+Monitor setup runs only when a ground point drives the target camera. The
+`EOTS: bound` log entry reports whether the lock sprite and canvas are available.
 `A/C` shows aircraft ground speed and estimated time to the point using horizontal
 closing speed. When observing a released bomb, `BOMB` shows its speed and ETA
 using 3D closing speed. Both estimates assume constant closing speed; `--:--`

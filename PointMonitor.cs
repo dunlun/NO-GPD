@@ -15,8 +15,15 @@ internal sealed class PointMonitor
     float refresh;
     string label;
     bool observing, ended;
-    static readonly System.Reflection.MethodInfo toggle =
-        AccessTools.Method(typeof(TargetScreenUI), "ToggleInfoDisplay");
+    readonly System.Reflection.MethodInfo toggle;
+    readonly System.Action<string> log;
+    bool waiting;
+
+    public PointMonitor(System.Action<string> log)
+    {
+        this.log = log;
+        toggle = AccessTools.Method(typeof(TargetScreenUI), "ToggleInfoDisplay");
+    }
 
     public static Color SelectionColor()
     {
@@ -57,7 +64,12 @@ internal sealed class PointMonitor
             Close();
             source = cam;
             ui = (TargetScreenUI)AccessTools.Field(typeof(TargetCam), "targetScreenUI").GetValue(cam);
-            if (!ui) return;
+            if (!ui)
+            {
+                if (!waiting) log("EOTS: waiting for TargetScreenUI");
+                waiting = true;
+                return;
+            }
         }
         if (!box)
         {
@@ -73,6 +85,8 @@ internal sealed class PointMonitor
             box.raycastTarget = false;
             box.rectTransform.sizeDelta = new Vector2(42,42);
             box.enabled = box.sprite != null;
+            log("EOTS: bound " + id + ", lock sprite=" + box.enabled + ", canvas active=" +
+                parent.gameObject.activeInHierarchy);
         }
         Vector3 pixel = view.WorldToScreenPoint(point.ToLocalPosition());
         box.transform.localPosition = Vector3.Scale(pixel, scale);
@@ -81,6 +95,8 @@ internal sealed class PointMonitor
         bool impact = shot != null && shot.Ended;
         if (!hidden && label == id && observing == (shot != null) && ended == impact && Time.time < refresh) return;
         if (hidden) toggle.Invoke(ui, new object[] { true });
+        var noLock = Field<TextMeshProUGUI>("noLock");
+        if (noLock && noLock.gameObject.activeSelf) noLock.gameObject.SetActive(false);
         refresh = Time.time + .15f;
         label = id;
         observing = shot != null;

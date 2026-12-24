@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.3.1")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.3.2")]
 public sealed class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -27,7 +27,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
     readonly string[] results = new string[4];
     readonly float[] resultExpiry = new float[4];
     bool cameraFailed;
-    readonly PointMonitor monitor = new PointMonitor();
+    PointMonitor monitor;
     bool monitorFailed;
 
     void Awake()
@@ -133,7 +133,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
 
     void OnDestroy()
     {
-        monitor.Close();
+        CloseMonitor();
         instance = null;
         if (harmony != null) harmony.UnpatchSelf();
     }
@@ -285,14 +285,35 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             selected.GetComponentInParent<TMPro.TMP_InputField>());
     }
 
+    void CloseMonitor()
+    {
+        var old = monitor;
+        monitor = null;
+        if (old == null) return;
+        try { old.Close(); }
+        catch (System.Exception ex) { Logger.LogWarning("EOTS cleanup: " + ex.Message); }
+    }
+
     void LateUpdate()
     {
+        if (GameManager.gameState != GameState.SinglePlayer && GameManager.gameState != GameState.Multiplayer)
+        {
+            CloseMonitor();
+            if (!ReferenceEquals(aircraft, null))
+            {
+                aircraft = null;
+                points.Clear();
+                watch.Clear();
+            }
+            return;
+        }
         if (!InSoloFlight()) points.Cancel();
         Aircraft current;
         if (!GameManager.GetLocalAircraft(out current) || !current || current.disabled)
             current = null;
         if (!ReferenceEquals(current, aircraft))
         {
+            CloseMonitor();
             points.Clear();
             watch.Clear();
             cameraFailed = false;
@@ -302,18 +323,19 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             aircraft = current;
         }
         UpdateObservation();
-        if (!monitorFailed)
+        if (cameraLabel == null) CloseMonitor();
+        else if (!monitorFailed)
         {
             try
             {
-                if (cameraLabel == null) monitor.Close();
-                else monitor.Show(aircraft, cameraPoint, cameraLabel, points.Remaining == 0 ? watch.First : null);
+                if (monitor == null) monitor = new PointMonitor(message => Logger.LogInfo(message));
+                monitor.Show(aircraft, cameraPoint, cameraLabel, points.Remaining == 0 ? watch.First : null);
             }
             catch (System.Exception ex)
             {
                 monitorFailed = true;
                 Logger.LogError("Point monitor unavailable: " + ex);
-                monitor.Close();
+                CloseMonitor();
             }
         }
         if (!aircraft || !DynamicMap.i || Time.timeScale <= 0 ||
