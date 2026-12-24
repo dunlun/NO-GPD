@@ -1,4 +1,4 @@
-# NO-GPD 0.9.2
+# NO-GPD 0.9.3
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -150,6 +150,19 @@ This does not establish damage to an object. Lost bombs without a detonation
 callback have no result. Observation expires after five minutes per bomb.
 
 ## Single-player flight test
+
+From 0.9.3, match `Assigned` and `from point` lines by `shot=` within
+one plugin session. Each carries the weapon code captured at release.
+The ID persists across aircraft changes and marker resets. `release delta XYZ`
+and `delta XYZ` are projectile minus marker at release and detonation,
+respectively, in metres (Y up). The HUD retains its compact distance display.
+
+`Tracking ended without recorded detonation` records why the observer
+stopped: projectile disabled, destroyed or reused, five-minute timeout,
+flight or aircraft change, or plugin unload. This does not establish a miss
+or interception. An interrupted log may still end with open shots.
+To test, release two different weapons on the same point before the first
+arrives, then switch stations. Check each outcome against its original ID.
 
 For the T/A-30 Compass PAB-80LR regression, repeat the same single-point
 test with the combined profile. Check `Optical native point updates ready`

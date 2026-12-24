@@ -7,6 +7,9 @@ internal sealed class ImpactWatch<T, P> where T : class
     internal sealed class Shot
     {
         public T Object;
+        public int Id;
+        public string Weapon;
+        public string Tag { get { return "shot=" + Id + "; weapon=" + Weapon; } }
         public int Number;
         public P Point;
         public float Started, Expires;
@@ -17,6 +20,8 @@ internal sealed class ImpactWatch<T, P> where T : class
     }
 
     readonly List<Shot> shots = new List<Shot>();
+    int lastId;
+    public event Action<Shot, string> TrackingLost;
     public Shot First { get { return shots.Count == 0 ? null : shots[0]; } }
     public Shot ForSelection(Points<P> points)
     {
@@ -29,7 +34,16 @@ internal sealed class ImpactWatch<T, P> where T : class
                 return shots[i];
         return null;
     }
-    public void Clear() { shots.Clear(); }
+    void Remove(int index, string reason)
+    {
+        Shot shot = shots[index];
+        shots.RemoveAt(index);
+        if (!shot.Ended && TrackingLost != null) TrackingLost(shot, reason);
+    }
+    public void Clear(string reason)
+    {
+        while (shots.Count != 0) Remove(shots.Count - 1, reason);
+    }
     public Shot Cruise(T obj)
     {
         foreach (Shot shot in shots)
@@ -52,11 +66,14 @@ internal sealed class ImpactWatch<T, P> where T : class
     public void ForgetLive(T obj)
     {
         for (int i = shots.Count-1; i >= 0; i--)
-            if (!shots[i].Ended && ReferenceEquals(shots[i].Object, obj)) shots.RemoveAt(i);
+            if (!shots[i].Ended && ReferenceEquals(shots[i].Object, obj)) Remove(i, "projectile reused");
     }
-    public void Add(T obj, int number, P point, float now, bool atlatl = false, bool glide = false, bool laser = false)
+    public Shot Add(T obj, int number, P point, float now, bool atlatl = false, bool glide = false, bool laser = false, string weapon = null)
     {
-        shots.Add(new Shot { Object = obj, Number = number, Point = point, Started = now, Expires = now + 300f, Atlatl = atlatl, Glide = glide, Laser = laser });
+        var shot = new Shot { Id = ++lastId, Weapon = weapon, Object = obj, Number = number, Point = point,
+            Started = now, Expires = now + 300f, Atlatl = atlatl, Glide = glide, Laser = laser };
+        shots.Add(shot);
+        return shot;
     }
     public Shot End(T obj, float now)
     {
@@ -74,7 +91,8 @@ internal sealed class ImpactWatch<T, P> where T : class
         for (int i = shots.Count - 1; i >= 0; i--)
         {
             Shot shot = shots[i];
-            if (now >= shot.Expires || (!shot.Ended && gone(shot.Object))) shots.RemoveAt(i);
+            if (now >= shot.Expires) Remove(i, "timeout");
+            else if (!shot.Ended && gone(shot.Object)) Remove(i, "projectile gone");
         }
     }
 }

@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.9.2")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.9.3")]
 public sealed partial class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -54,6 +54,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     void Awake()
     {
         Logger.LogInfo("NO-GPD profile: " + Profile.Name);
+        watch.TrackingLost += TrackingLost;
         place = Config.Bind("Keys", "Place", KeyCode.G, "Place one unselected marker per press.");
         cycle = Config.Bind("Keys", "Cycle", KeyCode.RightBracket, "Cancel selection and focus next marker for editing.");
         remove = Config.Bind("Keys", "Remove", KeyCode.Backspace, "Ctrl to clear all.");
@@ -255,6 +256,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
 
     void OnDestroy()
     {
+        watch.Clear("plugin unloaded");
         if (pointList != null) pointList.Clear();
         ClearLabels();
         CloseMonitor();
@@ -268,11 +270,11 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             GameManager.gameResolution == GameResolution.Ongoing;
     }
 
-    void Notify(string message)
+    void Notify(string message, string logDetails = "")
     {
         notice = "GPD: " + message;
         expiry = Time.unscaledTime + 3;
-        Logger.LogInfo(notice);
+        Logger.LogInfo(notice + logDetails);
     }
 
     static bool BeforeFire(WeaponManager __instance)
@@ -450,11 +452,23 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         bool glide = seeker is OpticalSeeker && Compatibility.OpticalTiming(info.shortName, info.weaponName) &&
             InitializeGlide((OpticalSeeker)seeker, number, info.shortName);
         bool laser = laserTimingReady && seeker is LaserSeeker && Compatibility.LaserTiming(info.shortName);
-        watch.Add(missile, number, destination, Time.time, atlatl, glide, laser);
+        var shot = watch.Add(missile, number, destination, Time.time, atlatl, glide, laser,
+            string.IsNullOrEmpty(info.shortName) ? info.weaponName : info.shortName);
         salvo.Confirm();
         nextRelease = Time.time + salvoStation.WeaponInfo.fireInterval * 1.1f;
         releaseDeadline = nextRelease + 2f;
-        Notify("Assigned G" + number.ToString("00") + " / " + salvo.Index + " of " + points.Remaining);
+        var offset = missile.transform.position.ToGlobalPosition() - destination;
+        Notify("Assigned G" + number.ToString("00") + " / " + salvo.Index + " of " + points.Remaining,
+            "; " + shot.Tag + "; release delta XYZ=" + offset.ToString("F1"));
+    }
+
+    void TrackingLost(ImpactWatch<Missile, GlobalPosition>.Shot shot, string reason)
+    {
+        if (reason == "projectile gone")
+            reason = shot.Object ? "projectile disabled" : "projectile destroyed";
+        Logger.LogInfo("Tracking ended without recorded detonation: G" + shot.Number.ToString("00") +
+            "; " + shot.Tag + "; reason=" + reason + "; tracked=" +
+            Mathf.Max(0f, Time.time - shot.Started).ToString("F1") + "s");
     }
 
     static void BeforeDetonation(Missile __instance, bool hitTerrain, bool hitArmor)
@@ -475,7 +489,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         self.results[0] = "G" + shot.Number.ToString("00") + "  " + kind + "  |  " +
             distance.ToString("0.0") + " m from point";
         self.resultExpiry[0] = Time.time + 8f;
-        self.Logger.LogInfo(self.results[0] + "; flight=" + (Time.time-shot.Started).ToString("F1") + "s" +
+        self.Logger.LogInfo(self.results[0] + "; " + shot.Tag + "; flight=" + (Time.time-shot.Started).ToString("F1") + "s" +
             (shot.Glide ? "; optical refreshes=" + shot.Refreshes : "") + "; delta XYZ=" + delta.ToString("F1"));
     }
 
@@ -496,7 +510,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         cameraLabel = null;
         if (!aircraft || !InSoloFlight())
         {
-            watch.Clear();
+            watch.Clear("left solo flight");
             return;
         }
         watch.Expire(Time.time, m => !m || m.disabled);
@@ -626,7 +640,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             {
                 aircraft = null;
                 points.Clear();
-                watch.Clear();
+                watch.Clear("flight ended");
             }
             return;
         }
@@ -644,7 +658,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             salvo.ReleaseButton();
             CloseMonitor();
             points.Clear();
-            watch.Clear();
+            watch.Clear(current ? "aircraft changed" : "aircraft unavailable");
             cameraFailed = false;
             monitorFailed = false;
             System.Array.Clear(results, 0, results.Length);
