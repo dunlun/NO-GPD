@@ -83,7 +83,10 @@ internal sealed class PointMonitor
             box.transform.SetParent(parent, false);
             box.sprite = Field<Sprite>("targetBoxSprite");
             box.raycastTarget = false;
-            box.rectTransform.sizeDelta = new Vector2(42,42);
+            var template = Field<GameObject>("targetLockBox");
+            var rect = template ? template.transform as RectTransform : null;
+            box.rectTransform.sizeDelta = rect && rect.sizeDelta.x > 0 && rect.sizeDelta.y > 0
+                ? rect.sizeDelta : new Vector2(42,42);
             box.enabled = box.sprite != null;
             log("EOTS: bound " + id + ", lock sprite=" + box.enabled + ", canvas active=" +
                 parent.gameObject.activeInHierarchy);
@@ -101,9 +104,10 @@ internal sealed class PointMonitor
         label = id;
         observing = shot != null;
         ended = impact;
-        box.color = SelectionColor();
+        box.color = Color.Lerp(SelectionColor(), new Color(.69f,1f,.79f), .88f);
         Vector3 offset = point.ToLocalPosition() - aircraft.transform.position;
         Text("typeText", "POINT " + id);
+        Field<TextMeshProUGUI>("typeText").color = Color.white;
         Text("pilotText", "");
         Text("distance", "RNG " + UnitConverter.DistanceReading(cam.GetDist()));
         Text("heading", "BRG " + Readout.Bearing(offset.x, offset.z));

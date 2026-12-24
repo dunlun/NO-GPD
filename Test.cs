@@ -40,6 +40,9 @@ class Test
         list.Place(50);
         Check(list.Number(0) == 1);
         list.Toggle(0);
+        list.DeselectLast();
+        Check(list.Count == 1 && list.Remaining == 0 && list[0] == 50);
+        list.Toggle(0);
         list.Clear();
         Check(list.Count == 0 && list.Remaining == 0);
         Check(Compatibility.IsRevoker("FS-12 Revoker") && !Compatibility.IsRevoker("FS-20"));

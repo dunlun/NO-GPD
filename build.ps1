@@ -9,7 +9,7 @@ if ($LASTEXITCODE) { throw 'Tests failed' }
 $modules = 'mscorlib','System','System.Core','netstandard','UnityEngine','UnityEngine.CoreModule',
     'UnityEngine.InputLegacyModule','UnityEngine.PhysicsModule','UnityEngine.IMGUIModule',
     'UnityEngine.UI','UnityEngine.UIModule','Unity.TextMeshPro','UnityEngine.TextRenderingModule',
-    'Mirage','Mirage.SocketLayer','UniTask','Assembly-CSharp'
+    'Mirage','Mirage.SocketLayer','UniTask','Rewired_Core','Assembly-CSharp'
 $refs = $modules | ForEach-Object { "/reference:$Game\NuclearOption_Data\Managed\$_.dll" }
 $refs += "/reference:$Game\BepInEx\core\BepInEx.dll"
 $refs += "/reference:$Game\BepInEx\core\0Harmony.dll"
@@ -31,7 +31,7 @@ try {
         $screen.Methods.FullName -notcontains 'System.Void TargetScreenUI::ToggleInfoDisplay(System.Boolean)') {
         throw 'Target display API changed'
     }
-    foreach ($field in 'cam','scaleVector','bottomLeft','targetBoxSprite','displayingInfo','typeText','noLock',
+    foreach ($field in 'cam','scaleVector','bottomLeft','targetBoxSprite','targetLockBox','displayingInfo','typeText','noLock',
         'pilotText','distance','heading','altitude','rel_altitude','gridText','magText','modeText',
         'bearingText','bearingImg','speed','rel_speed') {
         if ($screen.Fields.Name -notcontains $field) { throw "Missing target screen field: $field" }

@@ -1,4 +1,4 @@
-# NO-GPD 0.3.2
+# NO-GPD 0.3.3
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player FS-12 point delivery for PAB-80LR. Multiplayer
@@ -25,9 +25,10 @@ Press `G` (configurable as `Keys.Place`) once per marker on the enlarged map
 or at the cockpit reticle. New markers appear as small crosses.
 In a single-player FS-12 with no native targets, tap the game's **Select**
 binding over a marker cross to toggle its selection. Empty ground is ignored.
-Selected markers use square outlines in the HUD theme's selected color.
-The next marker has a larger square. Native unit
-targets take priority. Deselect Last and Deselect All retain the markers.
+Selected markers use pale green crossed squares with ID above and range below.
+Native unit targets take priority. With only point targets selected, tap the
+game's Unselect (`Cancel`) binding to drop the last selection or hold it to
+drop all selections. Both actions retain the markers for later use.
 
 `]` cancels selection and cycles the editing cursor. `Backspace` removes the
 active marker and `Ctrl+Backspace` clears all markers. F7 is unused.
