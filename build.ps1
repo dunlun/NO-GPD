@@ -32,11 +32,8 @@ try {
         if ($markers.Fields.Name -notcontains $field) { throw "Missing native marker field: $field" }
     }
     $hmd = $module.GetType('NuclearOption.PhysicalHUD.PhysicalHMDCenter')
-    $weaponDisplay = $module.GetType('NuclearOption.PhysicalHUD.PhysicalWeaponIndicator')
-    if ($weaponDisplay.Methods.Name -notcontains 'Initialize' -or
-        $weaponDisplay.Fields.FullName -notcontains 'TMPro.TextMeshPro NuclearOption.PhysicalHUD.PhysicalWeaponIndicator::weaponNameText' -or
-        $hmd.Fields.FullName -notcontains 'TMPro.TextMeshPro NuclearOption.PhysicalHUD.PhysicalHMDCenter::bearingReadout') {
-        throw 'Physical HMD text fields changed'
+    if ($module.GetType('FactionHQ').Methods.FullName -notcontains 'System.Boolean FactionHQ::TryGetKnownPosition(Unit,GlobalPosition&)') {
+        throw 'Native target position API changed'
     }
     if ($markers.Methods.Name -notcontains 'Refresh' -or
         $hmd.Methods.Name -notcontains 'UpdateTargetInfo' -or

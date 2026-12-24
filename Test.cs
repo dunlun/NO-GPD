@@ -98,6 +98,13 @@ class Test
         Check(Compatibility.IsPab("PAB-80LR") && Compatibility.IsPab("PAB-250LR"));
         Check(Compatibility.IsPab("PAB-125") && Compatibility.IsPab("PAB-250"));
         Check(!Compatibility.IsPab("AGM-48") && !Compatibility.IsPab("AGR-24"));
+        Check(Readout.LoftSource(1,true,0) == Readout.Source.Unit);
+        Check(Readout.LoftSource(1,false,3) == Readout.Source.Unit);
+        Check(Readout.LoftSource(2,true,1) == Readout.Source.Multiple);
+        Check(Readout.LoftSource(0,true,1) == Readout.Source.None);
+        Check(Readout.LoftSource(0,false,1) == Readout.Source.Point);
+        Check(Readout.LoftSource(0,false,2) == Readout.Source.Multiple);
+        Check(Readout.LoftSource(0,false,0) == Readout.Source.None);
         var level = BombSight.Sample(500,100,0,0);
         Check(level.Valid && Math.Abs(level.Range-100*level.Seconds)<.01f);
         Check(BombSight.Sample(500,100,0,.0001f).Range < level.Range);

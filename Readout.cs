@@ -129,6 +129,15 @@ internal struct BombSight
 
 internal static class Readout
 {
+    public enum Source { None, Unit, Point, Multiple }
+    public static Source LoftSource(int units, bool hudTargets, int points)
+    {
+        if (units > 1) return Source.Multiple;
+        if (units == 1) return Source.Unit;
+        if (hudTargets || points == 0) return Source.None;
+        return points == 1 ? Source.Point : Source.Multiple;
+    }
+
     public static string LoftCue(float turn, float path, float goal, float countdown,
         float distance, float min, float max, bool inArc, bool fastEnough, float release)
     {

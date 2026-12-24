@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.7.2")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.7.3")]
 public sealed partial class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -765,7 +765,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
                 }
             }
             Camera cam = Cockpit();
-            if (points.Count == 0 || DynamicMap.mapMaximized || !cam || !CombatHUD.i)
+            if ((points.Count == 0 && !loftMode) || DynamicMap.mapMaximized || !cam || !CombatHUD.i)
             {
                 if (labelCanvas) labelCanvas.enabled = false;
                 return;
@@ -808,10 +808,14 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
                 float distance = (points[i].ToLocalPosition()-aircraft.transform.position).magnitude;
                 HudLabel(used++, screen.x, screen.y-gap, UnitConverter.DistanceReading(distance), selected, scale);
             }
-            if (points.Remaining > 0 && InSoloFlight() && !CombatHUD.i.HasTargets && aircraft.weaponManager)
+            if ((loftMode || points.Remaining > 0) && InSoloFlight() && aircraft.weaponManager)
             {
-                string readout = LaunchReadout();
-                if (loftMode && ShowLoft(ref used, selected, scale, readout)) readout = null;
+                var targets = aircraft.weaponManager.GetTargetList();
+                var source = Readout.LoftSource(targets.Count, CombatHUD.i.HasTargets, points.Remaining);
+                bool shown = loftMode && source != Readout.Source.None &&
+                    ShowLoft(ref used, selected, scale, source, source == Readout.Source.Unit ? targets[0] : null);
+                string readout = !shown && targets.Count == 0 && !CombatHUD.i.HasTargets &&
+                    points.Remaining > 0 ? LaunchReadout() : null;
                 if (readout != null)
                 {
                     HudLabel(used, Screen.width*.5f, Screen.height*.78f, readout, selected, scale);
@@ -840,18 +844,23 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     int loftRevision;
     float loftUpdated;
 
-    bool ShowLoft(ref int used, Color tint, float scale, string readout)
+    bool ShowLoft(ref int used, Color tint, float scale, Readout.Source source, Unit unitTarget)
     {
         var station = aircraft.weaponManager.currentWeaponStation;
         if (station == null || !station.WeaponInfo) return false;
         var info = station.WeaponInfo;
         if (!Compatibility.IsPab(info.shortName, info.weaponName) || info.nuclear) return false;
-        string cue = "NO DATA", steering = null;
+        string cue = "NO DATA", steering = null, readout = null;
+        bool native = source == Readout.Source.Unit;
+        loftStation = null;
         float turn = 0, progress = 0;
         try
         {
-            if (points.Remaining != 1) cue = "SELECT ONE POINT";
-            else if (Time.time < loftAwayUntil) cue = "AWAY";
+            GlobalPosition point = default(GlobalPosition);
+            if (source == Readout.Source.Multiple) cue = "SELECT ONE TARGET";
+            else if (native && (!unitTarget || !aircraft.NetworkHQ ||
+                !aircraft.NetworkHQ.TryGetKnownPosition(unitTarget, out point))) cue = "NO TRACK";
+            else if (!native && Time.time < loftAwayUntil) cue = "AWAY";
             else if (salvo.Active || station.SalvoInProgress) cue = "BUSY";
             else if (station.Ammo <= 0) cue = "EMPTY";
             else if (aircraft.gearDeployed) cue = "GEAR";
@@ -860,7 +869,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             else if (aircraft.rb && CheckStation(station, info) && displayMissile)
             {
                 var origin = aircraft.GlobalPosition();
-                var point = points.Selection(0);
+                if (!native) point = points.Selection(0);
                 var delta = point - origin;
                 var velocity = aircraft.rb.linearVelocity;
                 var flat = Vector3.ProjectOnPlane(velocity, Vector3.up);
@@ -893,10 +902,10 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
                     if (cue == "RELEASE" && LoftBlocked(point, ground.normalized, height, forward, initial.y, drag, info.airburstHeight))
                         cue = "OBSTRUCTED";
                     var estimate = path >= goal-3 ? now : preview;
-                    readout = "G" + points.SelectionNumber(0).ToString("00") + "  ToF " +
+                    readout = (native ? "TGT" : "G" + points.SelectionNumber(0).ToString("00")) + "  ToF " +
                         (estimate.Valid && closing > 1 ? "~" + estimate.Seconds.ToString("F1") + "s" : "--");
                     loftUpdated = Time.time;
-                    loftStation = station;
+                    if (!native) loftStation = station;
                     loftRevision = points.Revision;
                     loftSample = cue + "; " + readout + "; ground=" + ground.magnitude.ToString("F0") +
                         "; CCIP=" + now.Range.ToString("F0") + "; path=" + path.ToString("F1") +
@@ -954,8 +963,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
 
     void LoftLabel(int index, float x, float y, string value, Color tint, float unit)
     {
-        var style = hmdWeaponStyle && hmdWeaponStyle.font ? hmdWeaponStyle : hmdBearingStyle;
-        HudLabel(index, x, y, value, tint, unit, style);
+        HudLabel(index, x, y, value, tint, unit);
         var text = labels[index];
         text.fontSize = Mathf.Round(20f*unit);
         text.rectTransform.sizeDelta = new Vector2(340,26)*unit;
@@ -1009,7 +1017,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         return launchText;
     }
 
-    void HudLabel(int index, float x, float y, string value, Color tint, float scale, TMPro.TMP_Text style = null)
+    void HudLabel(int index, float x, float y, string value, Color tint, float scale)
     {
         if (index == labels.Count)
         {
@@ -1023,7 +1031,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         }
         var text = labels[index];
         text.gameObject.SetActive(true);
-        if (!style || !style.font) style = targetStyle;
+        var style = targetStyle;
         text.font = style.font;
         text.fontStyle = style.fontStyle;
         text.fontWeight = style.fontWeight;

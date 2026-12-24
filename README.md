@@ -1,4 +1,4 @@
-# NO-GPD 0.7.2
+# NO-GPD 0.7.3
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -101,14 +101,19 @@ records the projectile and seeker when a launch bypasses the point queue.
 ## Experimental LOFT advisory
 
 In the cockpit, hold **Left Alt** and tap **G** (the configured Place key)
-to toggle LOFT. It starts off on each aircraft. Use one selected point and
+to toggle LOFT. It starts off on each aircraft. Use one vanilla target or one custom point and
 a PAB-80LR, PAB-125, PAB-250 or PAB-250LR in single-player. The normal Fire
 binding and salvo behavior are unchanged, including with multiple points.
 
+Vanilla targets (`TGT`) take priority over custom points (`G01`, etc.).
+No marker is required. LOFT uses the faction's latest known position without
+predicting movement. `NO TRACK` means no position is available. Multiple
+selections in the active list show `SELECT ONE TARGET`. The game handles
+vanilla releases; `AWAY` and the flight diagnostics below apply to custom points.
+
 LOFT groups ToF, status and steering below the reticle between the countermeasure
-and weapon displays. Text uses the physical weapon indicator's font and spacing,
-falling back to the bearing or HUD target font. Turning LOFT off restores the
-usual upper ToF position.
+and weapon displays. It uses the screen HUD target font (Brass Mono Cozy) to
+avoid excessive glow. Turning LOFT off restores the usual upper point ToF position.
 
 - `L` / `R` and the moving circle show the point's direction relative to
   ground track. The center tick means aligned. TrackIR look direction is independent.
