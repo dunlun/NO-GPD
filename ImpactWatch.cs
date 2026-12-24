@@ -11,6 +11,7 @@ internal sealed class ImpactWatch<T, P> where T : class
         public P Point;
         public float Expires;
         public bool Ended;
+        public bool Atlatl, Terminal;
         public float Offset;
     }
 
@@ -24,9 +25,15 @@ internal sealed class ImpactWatch<T, P> where T : class
         return null;
     }
     public void Clear() { shots.Clear(); }
-    public void Add(T obj, int number, P point, float now)
+    public Shot Cruise(T obj)
     {
-        shots.Add(new Shot { Object = obj, Number = number, Point = point, Expires = now + 300f });
+        foreach (Shot shot in shots)
+            if (!shot.Ended && shot.Atlatl && ReferenceEquals(shot.Object, obj)) return shot;
+        return null;
+    }
+    public void Add(T obj, int number, P point, float now, bool atlatl = false)
+    {
+        shots.Add(new Shot { Object = obj, Number = number, Point = point, Expires = now + 300f, Atlatl = atlatl });
     }
     public Shot End(T obj, float now)
     {

@@ -9,8 +9,8 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.6.1")]
-public sealed class GroundPointDesignator : BaseUnityPlugin
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.6.2")]
+public sealed partial class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
     readonly Salvo salvo = new Salvo();
@@ -69,6 +69,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             harmony.Patch(AccessTools.DeclaredMethod(typeof(Missile), "Detonate"),
                 prefix: Hook("BeforeDetonation"));
             instance = this;
+            InstallDisplays();
+            InstallAtlatl();
             Logger.LogInfo("Native Select, target camera and single-player release hooks ready");
         }
         catch (System.Exception ex)
@@ -118,6 +120,20 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             aircraft.targetCam && !aircraft.gearDeployed) aircraft.targetCam.CancelTarget();
     }
 
+    int pressedId = -1;
+
+    void Update()
+    {
+        var input = GameManager.playerInput;
+        if (!aircraft || !InSoloFlight() || input == null || !input.GetButtonDown("Select")) return;
+        heldSelect = false;
+        if (DynamicMap.mapMaximized) return;
+        pressedId = -1;
+        if (!CombatHUD.i || CombatHUD.i.HasTargets || TextFocused()) return;
+        var cam = Cockpit();
+        if (cam) pressedId = NearestId(false, cam, Sight(), null);
+    }
+
     static void AfterCockpitSelect(bool paint, bool __state)
     {
         if (!instance) return;
@@ -135,6 +151,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         instance.mapPress = __state && InSoloFlight() && DynamicMap.i &&
             DynamicMap.i.IsCursorInMapRectangle() && !TextFocused();
         instance.mapCursor = Input.mousePosition;
+        instance.pressedId = instance.mapPress && DynamicMap.i.mapImage && DynamicMap.i.mapDimension > 0
+            ? instance.NearestId(true, null, instance.mapCursor, null) : -1;
     }
 
     void ReadMapSelect()
@@ -164,33 +182,41 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         if (map ? (!DynamicMap.i.mapImage || DynamicMap.i.mapDimension <= 0 ||
             !DynamicMap.i.IsCursorInMapRectangle()) : !camera) return;
         float[] distances = batch ? new float[points.Count] : null;
-        int nearest = -1;
-        float distance = 16f * 16f;
-        for (int i = 0; i < points.Count; i++)
-        {
-            Vector3 marker = Project(points[i], map, camera);
-            if ((!map && marker.z <= 0) || marker.x < 0 || marker.y < 0 ||
-                marker.x > Screen.width || marker.y > Screen.height)
-            {
-                if (batch) distances[i] = float.PositiveInfinity;
-                continue;
-            }
-            float d = ((Vector2)(marker - cursor)).sqrMagnitude;
-            if (batch) distances[i] = d;
-            if (d >= distance) continue;
-            nearest = i;
-            distance = d;
-        }
+        int id = NearestId(map, camera, cursor, distances);
         if (batch)
         {
             int added = points.SelectNearby(distances, Mathf.Clamp(batchRadius.Value, 16, 300));
             if (added > 0) Notify("Added " + added + " / " + points.Remaining + " selected");
             return;
         }
+        int nearest = points.ResolveTap(pressedId, id);
+        pressedId = -1;
         if (nearest < 0) return;
         points.Toggle(nearest);
         Notify((points.Selected(nearest) ? "Selected G" : "Deselected G") +
             points.Number(nearest).ToString("00"));
+    }
+
+    int NearestId(bool map, Camera camera, Vector3 cursor, float[] distances)
+    {
+        int nearest = -1;
+        float distance = Mathf.Pow(Mathf.Max(24f, 26f * MarkerScale), 2);
+        for (int i = 0; i < points.Count; i++)
+        {
+            Vector3 marker = Project(points[i], map, camera);
+            if ((!map && marker.z <= 0) || marker.x < 0 || marker.y < 0 ||
+                marker.x > Screen.width || marker.y > Screen.height)
+            {
+                if (distances != null) distances[i] = float.PositiveInfinity;
+                continue;
+            }
+            float d = ((Vector2)(marker - cursor)).sqrMagnitude;
+            if (distances != null) distances[i] = d;
+            if (d >= distance) continue;
+            nearest = points.Number(i);
+            distance = d;
+        }
+        return nearest;
     }
 
     Vector3 Sight()
@@ -288,7 +314,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             var seeker = displayMissile ? displayMissile.GetComponentInChildren<MissileSeeker>(true) : null;
             supported = !info.gun && !info.nuclear && info.fireInterval > 0 &&
                 (Compatibility.SupportsPoints(info.shortName, info.weaponName) ||
-                 AryxInertial(seeker) || seeker is OpticalSeeker || seeker is OpticalSeekerBomb || seeker is LaserSeeker);
+                 IsAtlatl(info, seeker) || AryxInertial(seeker) || seeker is OpticalSeeker || seeker is OpticalSeekerBomb || seeker is LaserSeeker);
             Logger.LogInfo("Point station: " + info.shortName + " / " + info.weaponName +
                 "; prefab=" + (displayMissile ? displayMissile.name : "none") +
                 "; seeker=" + (seeker ? seeker.GetType().FullName : "none") +
@@ -371,7 +397,8 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
             return;
         }
         bool inertial = AryxInertial(seeker);
-        if (!inertial && !(seeker is OpticalSeeker) && !(seeker is OpticalSeekerBomb) && !(seeker is LaserSeeker))
+        bool atlatl = IsAtlatl(info, seeker);
+        if (!inertial && !atlatl && !(seeker is OpticalSeeker) && !(seeker is OpticalSeekerBomb) && !(seeker is LaserSeeker))
         {
             salvo.Stop();
             Notify("Unsupported seeker");
@@ -389,9 +416,10 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         else
         {
             AccessTools.Field(type, "knownVel").SetValue(seeker, Vector3.zero);
+            if (atlatl) AccessTools.Field(type, "aimPos").SetValue(seeker, destination);
             missile.SetAimpoint(destination, Vector3.zero);
         }
-        watch.Add(missile, number, destination, Time.time);
+        watch.Add(missile, number, destination, Time.time, atlatl);
         salvo.Confirm();
         nextRelease = Time.time + salvoStation.WeaponInfo.fireInterval * 1.1f;
         releaseDeadline = nextRelease + 2f;
@@ -565,6 +593,7 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         if (!ReferenceEquals(current, aircraft))
         {
             mapPress = heldSelect = false;
+            pressedId = -1;
             salvo.Stop();
             salvo.ReleaseButton();
             CloseMonitor();
@@ -753,17 +782,13 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
                 float distance = (points[i].ToLocalPosition()-aircraft.transform.position).magnitude;
                 HudLabel(used++, screen.x, screen.y-gap, UnitConverter.DistanceReading(distance), selected, scale);
             }
-            showLadder = false;
             if (points.Remaining > 0 && InSoloFlight() && !CombatHUD.i.HasTargets && aircraft.weaponManager)
             {
                 string readout = LaunchReadout();
                 if (readout != null)
                 {
-                    launchX = Mathf.Min(Screen.width*.73f, Screen.width-145*scale);
-                    HudLabel(used, launchX,
-                        Screen.height*.51f, readout, selected, scale);
-                    labels[used++].rectTransform.sizeDelta = new Vector2(280,160)*scale;
-                    showLadder = ladderMax > 0;
+                    HudLabel(used, Screen.width*.5f, Screen.height*.78f, readout, selected, scale);
+                    labels[used++].rectTransform.sizeDelta = new Vector2(280,24)*scale;
                 }
             }
             for (int i = used; i < labels.Count; i++) labels[i].gameObject.SetActive(false);
@@ -782,22 +807,6 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
     WeaponStation launchStation;
     WeaponInfo launchInfo;
     bool launchWarned;
-    bool showLadder;
-    float launchX, ladderMin, ladderMax, ladderNear, ladderFar;
-
-    void DrawLadder(float scale, Color color)
-    {
-        float x = launchX - 115*scale, bottom = Screen.height*.49f + 52*scale;
-        float pixels = 104*scale / Mathf.Max(ladderMax, ladderFar);
-        GUI.color = color;
-        Stroke(x, bottom-104*scale, scale, 104*scale);
-        Stroke(x, bottom-ladderMax*pixels, 10*scale, 2*scale);
-        Stroke(x, bottom-ladderMin*pixels, 10*scale, 2*scale);
-        Stroke(x, bottom-ladderMax*pixels, 3*scale, (ladderMax-ladderMin)*pixels);
-        Stroke(x-11*scale, bottom-ladderFar*pixels, 11*scale, 2*scale);
-        Stroke(x-11*scale, bottom-ladderNear*pixels, 11*scale, 2*scale);
-        Stroke(x-11*scale, bottom-ladderFar*pixels, 2*scale, (ladderFar-ladderNear)*pixels);
-    }
 
     string LaunchReadout()
     {
@@ -812,48 +821,21 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         launchRevision = points.Revision;
         launchRefresh = Time.unscaledTime + .2f;
         launchText = null;
-        ladderMax = 0;
         try
         {
             bool usable = CheckStation(station, info);
             var origin = aircraft.GlobalPosition();
-            float near = float.MaxValue, far = 0, angle = 0;
+            float far = 0;
             int index = 0;
             for (int i = 0; i < points.Remaining; i++)
             {
                 var delta = points.Selection(i) - origin;
                 float distance = delta.magnitude;
-                near = Mathf.Min(near, distance);
                 if (distance > far) { far = distance; index = i; }
-                angle = Mathf.Max(angle, Vector3.Angle(delta, aircraft.transform.forward));
             }
-            launchText = info.shortName + "  G" + points.SelectionNumber(index).ToString("00") +
-                "\nRNG " + (points.Remaining > 1 ? UnitConverter.DistanceReading(near) + " - " : "") +
-                UnitConverter.DistanceReading(far);
-            if (!usable) return launchText += "\nPOINT UNSUPPORTED";
-            var limits = info.targetRequirements;
+            if (!usable) return null;
+            launchText = "G" + points.SelectionNumber(index).ToString("00");
             float y = points.Selection(index).y;
-            float max = 0, nez = 0;
-            if (displayMissile)
-                max = displayMissile.CalcRange(aircraft.speed, origin.y, y, far, 0, out nez);
-            bool nominal = !Readout.Valid(max);
-            if (nominal) max = limits.maxRange;
-            if (!nominal && max >= limits.minRange)
-            {
-                ladderMin = limits.minRange;
-                ladderMax = max;
-                ladderNear = near;
-                ladderFar = far;
-            }
-            launchText += "\nMIN " + UnitConverter.DistanceReading(limits.minRange) +
-                (nominal ? "  NOM " : "  MAX ") + (Readout.Valid(max) ? UnitConverter.DistanceReading(max) : "--");
-            if (!nominal && Readout.Valid(nez)) launchText += "\nNEZ " + UnitConverter.DistanceReading(nez);
-            string hint = Readout.LaunchHint(near, far, limits.minRange, max, angle,
-                limits.minAlignment, aircraft.speed, limits.minOwnerSpeed);
-            if (station.Ammo <= 0) hint = "EMPTY";
-            else if (station.SafetyIsOn(aircraft)) hint = "SAFE";
-            else if (nominal && hint == "IN RANGE") hint = "NOMINAL ONLY";
-            launchText += "\n" + hint;
             float seconds = 0;
             if (info.bomb && !info.glideBomb && aircraft.rb && origin.y > y)
                 seconds = Kinematics.FallTime(origin.y-y, aircraft.rb.linearVelocity.y);
@@ -863,13 +845,13 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
                 if (!Readout.Valid(speed)) speed = aircraft.speed;
                 if (speed > 1) seconds = far / speed;
             }
-            launchText += "\nToF " + (Readout.Valid(seconds) ? "~" + seconds.ToString("F1") + "s" : "--");
+            launchText += "  ToF " + (Readout.Valid(seconds) ? "~" + seconds.ToString("F1") + "s" : "--");
         }
         catch (System.Exception ex)
         {
             if (!launchWarned) Logger.LogWarning("Launch readout: " + ex);
             launchWarned = true;
-            launchText += "\nDATA UNAVAILABLE";
+            launchText = null;
         }
         return launchText;
     }
@@ -951,8 +933,6 @@ public sealed class GroundPointDesignator : BaseUnityPlugin
         symbology.fontSize = Mathf.Clamp(Mathf.RoundToInt(Screen.height / 77f), 13, 21);
         Color hud = MarkerColor;
         Color selected = Color.Lerp(PointMonitor.SelectionColor(), hud, .88f);
-        if (showLadder && points.Remaining > 0 && labelCanvas && labelCanvas.enabled &&
-            !DynamicMap.mapMaximized && InSoloFlight()) DrawLadder(MarkerScale, selected);
         for (int i = 0; i < results.Length; i++)
             if (results[i] != null && Time.time < resultExpiry[i])
                 Caption(24, 136 + i * 24, results[i], hud);

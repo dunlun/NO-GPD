@@ -20,6 +20,11 @@ internal sealed class Points<T>
     public int Active { get { return Remaining == 0 ? cursor : items.IndexOf(selected[0]); } }
     public T this[int index] { get { return items[index].Value; } }
     public int Number(int index) { return items[index].Id; }
+    public int ResolveTap(int pressed, int released)
+    {
+        int id = pressed > 0 ? pressed : released;
+        return items.FindIndex(marker => marker.Id == id);
+    }
     public bool Selected(int index) { return selected.Contains(items[index]); }
     public T Selection(int index) { return selected[index].Value; }
 

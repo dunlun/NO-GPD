@@ -66,17 +66,33 @@ try {
     if ($module.GetType('WeaponManager').Methods.FullName -notcontains 'System.Void WeaponManager::Fire()') {
         throw 'Weapon release API changed'
     }
-    foreach ($type in 'OpticalSeeker','OpticalSeekerBomb','LaserSeeker') {
+    foreach ($type in 'OpticalSeeker','OpticalSeekerBomb','LaserSeeker','OpticalSeekerCruiseMissile') {
         $fields = $module.GetType($type).Fields.FullName
         if ($fields -notcontains "GlobalPosition ${type}::knownPos" -or
             $fields -notcontains "UnityEngine.Vector3 ${type}::knownVel") { throw "Changed seeker: $type" }
+    }
+    foreach ($name in 'HUDMissileState','NuclearOption.PhysicalHUD.PhysicalHUDMissileState') {
+        $state = $module.GetType($name)
+        $text = $state.Methods | Where-Object Name -eq DisplayText
+        if (@($text.Body.Instructions | Where-Object {$_.Operand.Name -eq 'get_Count'}).Count -ne 2 -or
+            $state.Methods.Name -notcontains 'ResetRange') { throw "Changed display checks: $name" }
+        foreach ($field in 'minTargetDist','maxTargetDist','maxTargetAngle','maxRange','noEscapeRange','weaponStation','prefabMissile') {
+            if ($state.Fields.Name -notcontains $field) { throw "Missing $name field $field" }
+        }
+    }
+    $cruise = $module.GetType('OpticalSeekerCruiseMissile')
+    $slow = $cruise.Methods | Where-Object Name -eq SlowChecks
+    if (@($slow.Body.Instructions | Where-Object {$_.Operand.Name -eq 'op_Equality'}).Count -ne 1 -or
+        $cruise.Methods.Name -notcontains 'PreTerminalMode' -or
+        $cruise.Fields.Name -notcontains 'aimPos' -or $cruise.Fields.Name -notcontains 'terminalRange') {
+        throw 'Cruise seeker API changed'
     }
     Write-Host 'Verified release, seeker, selection and target display metadata'
 } finally { $gameAssembly.Dispose() }
 foreach ($name in $profiles.Keys) {
     $folder = (New-Item -ItemType Directory -Force "$out\$name").FullName
     $dll = "$folder\NO-GPD.dll"
-    & $compiler /nologo /noconfig /nostdlib /target:library "/define:$($profiles[$name])" "/out:$dll" @refs "$PSScriptRoot\Points.cs" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Profile.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs" "$PSScriptRoot\PointMonitor.cs" "$PSScriptRoot\Readout.cs" "$PSScriptRoot\PointList.cs"
+    & $compiler /nologo /noconfig /nostdlib /target:library "/define:$($profiles[$name])" "/out:$dll" @refs "$PSScriptRoot\Points.cs" "$PSScriptRoot\Plugin.cs" "$PSScriptRoot\Profile.cs" "$PSScriptRoot\Compatibility.cs" "$PSScriptRoot\ImpactWatch.cs" "$PSScriptRoot\PointMonitor.cs" "$PSScriptRoot\Readout.cs" "$PSScriptRoot\PointList.cs" "$PSScriptRoot\NativeDisplay.cs"
     if ($LASTEXITCODE) { throw "Plugin build failed: $name" }
 
     # Verify the compiled plugin without launching Unity or loading either add-on.

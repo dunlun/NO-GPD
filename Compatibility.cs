@@ -7,6 +7,11 @@ internal static class Compatibility
         return (value ?? "").Replace("-", "").Replace(" ", "").Replace("_", "").ToUpperInvariant();
     }
 
+    public static bool Atlatl(string code, string name)
+    {
+        return Normalize(code) == "AGM76" && Normalize(name) == "AGM76ATLATL";
+    }
+
     public static bool SupportsPoints(params string[] labels)
     {
         foreach (string label in labels)

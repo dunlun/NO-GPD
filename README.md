@@ -1,4 +1,4 @@
-# NO-GPD 0.6.1
+# NO-GPD 0.6.2
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -25,6 +25,8 @@ Press `G` (configurable as `Keys.Place`) once per marker on the enlarged map
 or at the cockpit reticle. New markers appear as hollow squares.
 In single-player with no native targets, tap the game's **Select**
 binding over a marker to toggle its selection. Empty ground is ignored.
+Taps prefer the closest marker at button-down, falling back to release
+if the initial press missed. The hit radius scales with display height.
 Hold **Select** to add nearby points once at the game's hold threshold.
 The radius around the map pointer or cockpit reticle defaults to 100 screen
 pixels (`Selection.HoldRadius`, 16–300). Existing selections keep their order;
@@ -71,22 +73,26 @@ seeker on the HUD projectile prefab, with launcher definitions as a fallback.
 Aryx profiles also recognize AryxInertialSeeker
 with the expected position fields. These extensions need flight tests.
 Guns and nuclear weapons are excluded.
+Aryx builds include experimental AGM-76 Atlatl support. Assigned Atlatls
+use the game's terrain waypoints followed by a fixed-point final approach.
+No spotted unit is created. The point association expires with the flight
+observation (five minutes or an aircraft change).
 
 ## Cockpit launch display
 
-With points selected, the HMD overlay shows slant range, minimum and maximum
-range, and a launch hint. Right ticks on the ladder mark the range limits;
-left ticks show the nearest and farthest selected points. The ID, dynamic
-maximum range, NEZ (no-escape zone) and approximate ToF use the farthest
-point. Arc checks include every selected point. Terrain is not considered.
-`NOM` means only the weapon definition's nominal maximum was available.
-`IN RANGE` does not guarantee a hit. For non-gliding bombs ToF uses the
+The game's standard and physical missile HUDs render their own range ladder,
+target span, limits and launch hint for compatible point selections. Other
+display modes (including the laser circles and bombing sight) keep their
+usual behavior. The game receives the nearest and farthest distances and
+the largest off-axis angle. Dynamic range uses the farthest point.
+Marker labels show distance. A separate ToF estimate refers to the farthest
+point. Terrain can obstruct a shot. For non-gliding bombs ToF uses the
 game's fall-time calculation; otherwise it estimates straight-line time
 at the game's calculated top speed or, if unavailable, aircraft speed.
 It ignores acceleration, drag along the route, turns and climb profiles.
 
 When checking new loadouts, look for `Point station:` in BepInEx/LogOutput.log.
-`POINT UNSUPPORTED` leaves Fire under normal game control. `Unassigned release:`
+`supported=False` leaves Fire under normal game control. `Unassigned release:`
 records the projectile and seeker when a launch bypasses the point queue.
 
 ## Target camera and impact checks

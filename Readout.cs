@@ -68,17 +68,6 @@ internal static class Readout
 {
     public static bool Valid(float value) { return value > 0 && !float.IsInfinity(value); }
 
-    public static string LaunchHint(float near, float far, float min, float max,
-        float angle, float arc, float speed, float required)
-    {
-        if (!Valid(max) || max < min) return "RANGE --";
-        if (far > max) return "OUT OF RANGE";
-        if (near < min) return "TOO CLOSE";
-        if (angle > arc) return "OUT OF ARC";
-        if (speed < required) return "TOO SLOW";
-        return "IN RANGE";
-    }
-
     public static string Eta(float distance, float closing)
     {
         if (!(closing > 1f) || !(distance >= 0f)) return "--:--";
