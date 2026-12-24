@@ -1,4 +1,4 @@
-# NO-GPD 0.6.3
+# NO-GPD 0.6.4
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -102,9 +102,10 @@ records the projectile and seeker when a launch bypasses the point queue.
 
 The aircraft target camera frames all selected points, with one box per point.
 Group readouts refer to the center of the selection bounds. The native camera
-zoom limits apply. A single selection restores the close view. When the selection
-queue empties, it watches the oldest outstanding assignment, including five
-seconds after detonation. Native targets and the landing camera take priority.
+zoom limits apply. A single selection restores the close view. Deselecting
+or deleting the last selected point releases EOTS immediately, even during
+flight or the five-second impact readout. Shot tracking continues independently.
+Native targets and the landing camera take priority.
 The cockpit head view remains independent. `POINT Gxx` identifies the requested
 camera location. Native camera limits and terrain can obscure the view.
 

@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.6.3")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.6.4")]
 public sealed partial class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -117,8 +117,6 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         if (all) points.Cancel();
         else points.DeselectLast();
         Logger.LogInfo("Vanilla Cancel: " + (all ? "all" : "last") + "; remaining=" + points.Remaining);
-        if (points.Remaining == 0 && watch.First == null && cameraLabel != null &&
-            aircraft.targetCam && !aircraft.gearDeployed) aircraft.targetCam.CancelTarget();
     }
 
     int pressedId = -1;
@@ -460,6 +458,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
 
     void UpdateObservation()
     {
+        bool wasDirecting = cameraLabel != null;
         cameraLabel = null;
         if (!aircraft || !InSoloFlight())
         {
@@ -469,30 +468,29 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         watch.Expire(Time.time, m => !m || m.disabled);
         if (cameraFailed || !instance || !aircraft.targetCam || aircraft.gearDeployed ||
             !CombatHUD.i || CombatHUD.i.HasTargets) return;
-        int number;
-        cameraSize = 90f;
-        if (points.Remaining > 0)
+        if (points.Remaining == 0)
         {
-            cameraPoint = points.Selection(0);
-            number = points.Number(points.Active);
-            if (points.Remaining > 1)
+            if (wasDirecting)
             {
-                var bounds = new PointBounds();
-                for (int i = 0; i < points.Remaining; i++)
-                {
-                    var p = points.Selection(i);
-                    bounds.Add(p.x, p.y, p.z);
-                }
-                cameraPoint = new GlobalPosition(bounds.X, bounds.Y, bounds.Z);
-                cameraSize = bounds.Size;
+                CloseMonitor();
+                aircraft.targetCam.CancelTarget();
+                Logger.LogInfo("EOTS released: no selected points");
             }
+            return;
         }
-        else
+        cameraPoint = points.Selection(0);
+        int number = points.SelectionNumber(0);
+        cameraSize = 90f;
+        if (points.Remaining > 1)
         {
-            var shot = watch.First;
-            if (shot == null) return;
-            cameraPoint = shot.Point;
-            number = shot.Number;
+            var bounds = new PointBounds();
+            for (int i = 0; i < points.Remaining; i++)
+            {
+                var p = points.Selection(i);
+                bounds.Add(p.x, p.y, p.z);
+            }
+            cameraPoint = new GlobalPosition(bounds.X, bounds.Y, bounds.Z);
+            cameraSize = bounds.Size;
         }
         directing = aircraft.targetCam;
         try
@@ -542,9 +540,6 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     void DeselectRow(int number)
     {
         if (!aircraft || !InSoloFlight() || !points.DeselectNumber(number)) return;
-        if (points.Remaining == 0 && watch.First == null && cameraLabel != null &&
-            aircraft.targetCam && !aircraft.gearDeployed && CombatHUD.i && !CombatHUD.i.HasTargets)
-            aircraft.targetCam.CancelTarget();
         Notify("Deselected G" + number.ToString("00"));
     }
 
@@ -576,6 +571,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     {
         if (GameManager.gameState != GameState.SinglePlayer && GameManager.gameState != GameState.Multiplayer)
         {
+            cameraLabel = null;
             CloseMonitor();
             salvo.Stop();
             salvo.ReleaseButton();
@@ -593,6 +589,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             current = null;
         if (!ReferenceEquals(current, aircraft))
         {
+            cameraLabel = null;
             mapPress = heldSelect = false;
             pressedId = -1;
             salvo.Stop();
@@ -613,6 +610,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         {
             ReadUnselect();
             ReadMapSelect();
+            ReadMarkerKeys();
         }
         ContinueSalvo();
         UpdateObservation();
@@ -622,9 +620,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             try
             {
                 if (monitor == null) monitor = new PointMonitor(message => Logger.LogInfo(message));
-                var shot = points.Remaining == 0 ? watch.First :
-                    (points.Remaining == 1 ? watch.Latest(points.SelectionNumber(0), cameraPoint) : null);
-                monitor.Show(aircraft, cameraPoint, cameraLabel, points, shot);
+                monitor.Show(aircraft, cameraPoint, cameraLabel, points, watch.ForSelection(points));
             }
             catch (System.Exception ex)
             {
@@ -633,6 +629,10 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
                 CloseMonitor();
             }
         }
+    }
+
+    void ReadMarkerKeys()
+    {
         if (!aircraft || !DynamicMap.i || Time.timeScale <= 0 ||
             (!DynamicMap.mapMaximized && !Cockpit())) return;
         if (TextFocused()) return;

@@ -44,7 +44,11 @@ internal sealed class PointMonitor
 
     public void Close()
     {
-        foreach (var box in boxes) if (box) Object.Destroy(box.gameObject);
+        foreach (var box in boxes) if (box)
+        {
+            box.gameObject.SetActive(false);
+            Object.Destroy(box.gameObject);
+        }
         boxes.Clear();
         view = null;
         var previous = ui;
@@ -71,7 +75,7 @@ internal sealed class PointMonitor
                 return;
             }
         }
-        int count = Mathf.Max(1, points.Remaining);
+        int count = points.Remaining;
         if (!view || boxes.Count < count)
         {
             view = Field<Camera>("cam");
@@ -102,7 +106,7 @@ internal sealed class PointMonitor
         {
             var box = boxes[i];
             if (i >= count) { box.gameObject.SetActive(false); continue; }
-            var location = points.Remaining == 0 ? point : points.Selection(i);
+            var location = points.Selection(i);
             Vector3 pixel = view.WorldToScreenPoint(location.ToLocalPosition());
             box.transform.localPosition = Vector3.Scale(pixel, scale);
             box.gameObject.SetActive(pixel.z > 0);

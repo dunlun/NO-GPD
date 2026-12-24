@@ -17,6 +17,10 @@ internal sealed class ImpactWatch<T, P> where T : class
 
     readonly List<Shot> shots = new List<Shot>();
     public Shot First { get { return shots.Count == 0 ? null : shots[0]; } }
+    public Shot ForSelection(Points<P> points)
+    {
+        return points.Remaining == 1 ? Latest(points.SelectionNumber(0), points.Selection(0)) : null;
+    }
     public Shot Latest(int number, P point)
     {
         for (int i = shots.Count - 1; i >= 0; i--)
