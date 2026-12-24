@@ -12,11 +12,18 @@ public sealed partial class GroundPointDesignator
     int markerFrame = -1;
     bool physicalInfo, legacyInfo, markerError;
     Sprite buildingIcon;
+    TMPro.TMP_Text hmdWeaponStyle, hmdBearingStyle;
     float buildingScale = 1f;
     readonly List<Image> legacyIcons = new List<Image>();
 
     void InstallMarkers()
     {
+        try
+        {
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(PhysicalWeaponIndicator), "Initialize"),
+                postfix: Hook("CaptureWeaponStyle"));
+        }
+        catch (System.Exception ex) { Logger.LogWarning("HMD weapon font unavailable: " + ex.Message); }
         try
         {
             harmony.Patch(AccessTools.DeclaredMethod(typeof(Manager), "Refresh"),
@@ -150,8 +157,16 @@ public sealed partial class GroundPointDesignator
         return true;
     }
 
-    static void PhysicalPointInfo(TMPro.TextMeshPro ___targetInfo)
+    static void CaptureWeaponStyle(TMPro.TextMeshPro ___weaponNameText)
     {
+        if (!instance || !___weaponNameText) return;
+        instance.hmdWeaponStyle = ___weaponNameText;
+        if (___weaponNameText.font) instance.Logger.LogInfo("LOFT HMD font: " + ___weaponNameText.font.name);
+    }
+
+    static void PhysicalPointInfo(TMPro.TextMeshPro ___targetInfo, TMPro.TextMeshPro ___bearingReadout)
+    {
+        if (instance) instance.hmdBearingStyle = ___bearingReadout;
         if (instance && CombatHUD.i && !CombatHUD.i.drawUnitMarkers &&
             instance.FirstPointInfo(___targetInfo, true)) ___targetInfo.enabled = true;
     }

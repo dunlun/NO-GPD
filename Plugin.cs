@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.7.0")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.7.1")]
 public sealed partial class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -806,7 +806,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             if (points.Remaining > 0 && InSoloFlight() && !CombatHUD.i.HasTargets && aircraft.weaponManager)
             {
                 string readout = LaunchReadout();
-                if (loftMode) ShowLoft(ref used, selected, scale);
+                if (loftMode && ShowLoft(ref used, selected, scale, readout)) readout = null;
                 if (readout != null)
                 {
                     HudLabel(used, Screen.width*.5f, Screen.height*.78f, readout, selected, scale);
@@ -831,12 +831,12 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     bool launchWarned;
     bool loftWarned;
 
-    void ShowLoft(ref int used, Color tint, float scale)
+    bool ShowLoft(ref int used, Color tint, float scale, string readout)
     {
         var station = aircraft.weaponManager.currentWeaponStation;
-        if (station == null || !station.WeaponInfo) return;
+        if (station == null || !station.WeaponInfo) return false;
         var info = station.WeaponInfo;
-        if (!Compatibility.IsPab(info.shortName, info.weaponName) || info.nuclear) return;
+        if (!Compatibility.IsPab(info.shortName, info.weaponName) || info.nuclear) return false;
         string cue = "NO DATA", steering = null;
         float turn = 0, progress = 0;
         try
@@ -893,19 +893,32 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             if (!loftWarned) Logger.LogWarning("LOFT data unavailable: " + ex);
             loftWarned = true;
         }
-        float x = Screen.width*.5f, y = Screen.height*.70f;
-        HudLabel(used, x, y, "LOFT  " + cue, tint, scale * 1.15f);
-        labels[used++].rectTransform.sizeDelta = new Vector2(350,26)*scale;
+        // Center the whole group between the countermeasure and weapon readouts.
+        float x = Screen.width*.5f, y = Screen.height*.33f;
+        float unit = Mathf.Min(scale * NuclearOption.PhysicalHUD.PhysicalHUDScaling.TextFactor,
+            Screen.height / 900f, Screen.width / 670f);
+        float top = y + (steering == null ? 12 : 54)*unit;
+        if (readout != null) LoftLabel(used++, x, top, readout, tint, unit);
+        LoftLabel(used++, x, top-24*unit, "LOFT  " + cue, tint, unit);
         if (steering != null)
         {
-            HudLabel(used, x, y-21*scale, steering, tint, scale);
-            labels[used++].rectTransform.sizeDelta = new Vector2(320,24)*scale;
+            LoftLabel(used++, x, top-48*unit, steering, tint, unit);
             // Screen-fixed steering and path-error cues remain readable with TrackIR.
-            HudLabel(used++, x, y-43*scale, "|", tint, scale);
-            HudLabel(used++, x + Mathf.Clamp(turn,-20,20)*4*scale, y-43*scale, "O", tint, scale);
-            HudLabel(used++, x, y-61*scale, "[          ]", tint, scale);
-            HudLabel(used++, x, y-(61+34*(1-progress))*scale, "---", tint, scale);
+            LoftLabel(used++, x, top-71*unit, "|", tint, unit);
+            LoftLabel(used++, x + Mathf.Clamp(turn,-20,20)*4*unit, top-71*unit, "O", tint, unit);
+            LoftLabel(used++, x, top-92*unit, "[        ]", tint, unit);
+            LoftLabel(used++, x, top-(92+22*(1-progress))*unit, "---", tint, unit);
         }
+        return true;
+    }
+
+    void LoftLabel(int index, float x, float y, string value, Color tint, float unit)
+    {
+        var style = hmdWeaponStyle && hmdWeaponStyle.font ? hmdWeaponStyle : hmdBearingStyle;
+        HudLabel(index, x, y, value, tint, unit, style);
+        var text = labels[index];
+        text.fontSize = Mathf.Round(20f*unit);
+        text.rectTransform.sizeDelta = new Vector2(340,26)*unit;
     }
 
     string LaunchReadout()
@@ -956,7 +969,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         return launchText;
     }
 
-    void HudLabel(int index, float x, float y, string value, Color tint, float scale)
+    void HudLabel(int index, float x, float y, string value, Color tint, float scale, TMPro.TMP_Text style = null)
     {
         if (index == labels.Count)
         {
@@ -970,9 +983,12 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         }
         var text = labels[index];
         text.gameObject.SetActive(true);
-        text.font = targetStyle.font;
-        text.fontStyle = targetStyle.fontStyle;
-        text.characterSpacing = targetStyle.characterSpacing;
+        if (!style || !style.font) style = targetStyle;
+        text.font = style.font;
+        text.fontStyle = style.fontStyle;
+        text.fontWeight = style.fontWeight;
+        text.characterSpacing = style.characterSpacing;
+        text.wordSpacing = style.wordSpacing;
         text.fontSize = Mathf.Round(14f*scale);
         text.rectTransform.sizeDelta = new Vector2(140,24)*scale;
         text.rectTransform.anchoredPosition = new Vector2(x,y);

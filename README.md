@@ -1,4 +1,4 @@
-# NO-GPD 0.7.0
+# NO-GPD 0.7.1
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -104,6 +104,11 @@ In the cockpit, hold **Left Alt** and tap **G** (the configured Place key)
 to toggle LOFT. It starts off on each aircraft. Use one selected point and
 a PAB-80LR, PAB-125, PAB-250 or PAB-250LR in single-player. The normal Fire
 binding and salvo behavior are unchanged, including with multiple points.
+
+LOFT groups ToF, status and steering below the reticle between the countermeasure
+and weapon displays. Text uses the physical weapon indicator's font and spacing,
+falling back to the bearing or HUD target font. Turning LOFT off restores the
+usual upper ToF position.
 
 - `L` / `R` and the moving circle show the point's direction relative to
   ground track. The center tick means aligned. TrackIR look direction is independent.
