@@ -149,6 +149,28 @@ and its assigned point. Terrain and armor labels come from the game flags.
 This does not establish damage to an object. Lost bombs without a detonation
 callback have no result. Observation expires after five minutes per bomb.
 
+## Flight log report
+
+Run the standalone Windows PowerShell script from the source directory:
+
+```powershell
+.\FlightReport.ps1 'I:\logs.7z'
+.\FlightReport.ps1 '.\LogOutput.log'
+```
+
+For ZIP or 7z input, Windows `tar.exe` streams `LogOutput.log` or, if absent,
+`Player.log`. Only one log is read to avoid duplicate events. Use `-PassThru`
+to return `Summary` and `Rows` for further processing. No game installation
+or online service is required.
+
+`Shot` is session:ID. `Lost` has an explicit tracking-end reason; `Open`
+means the log contains no outcome. Earlier versions lack IDs, so the report
+infers a weapon only when the outstanding releases for that marker agree.
+Mixed groups remain ambiguous until all outstanding events are accounted
+for or the aircraft changes. Legacy unresolved assignments appear in the
+summary only. Median and 10 m counts include all recorded detonation
+distances, including ambiguous events. These are 3D offsets, not kill counts.
+
 ## Single-player flight test
 
 From 0.9.3, match `Assigned` and `from point` lines by `shot=` within

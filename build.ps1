@@ -7,6 +7,7 @@ if (!(Test-Path $Compiler)) { throw 'Set -Compiler to Roslyn csc.exe (Microsoft.
 if ($LASTEXITCODE) { throw 'Test build failed' }
 & "$out\Test.exe"
 if ($LASTEXITCODE) { throw 'Tests failed' }
+& "$PSScriptRoot\TestFlightReport.ps1"
 $modules = 'mscorlib','System','System.Core','netstandard','UnityEngine','UnityEngine.CoreModule',
     'UnityEngine.InputLegacyModule','UnityEngine.PhysicsModule','UnityEngine.IMGUIModule',
     'UnityEngine.UI','UnityEngine.UIModule','Unity.TextMeshPro','UnityEngine.TextRenderingModule',
