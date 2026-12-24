@@ -1,4 +1,4 @@
-# NO-GPD 0.6.4
+# NO-GPD 0.7.0
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -97,6 +97,30 @@ It ignores acceleration, drag along the route, turns and climb profiles.
 When checking new loadouts, look for `Point station:` in BepInEx/LogOutput.log.
 `supported=False` leaves Fire under normal game control. `Unassigned release:`
 records the projectile and seeker when a launch bypasses the point queue.
+
+## Experimental LOFT advisory
+
+In the cockpit, hold **Left Alt** and tap **G** (the configured Place key)
+to toggle LOFT. It starts off on each aircraft. Use one selected point and
+a PAB-80LR, PAB-125, PAB-250 or PAB-250LR in single-player. The normal Fire
+binding and salvo behavior are unchanged, including with multiple points.
+
+- `L` / `R` and the moving circle show the point's direction relative to
+  ground track. The center tick means aligned. TrackIR look direction is independent.
+- `PULL IN ~…s` estimates time until the start of the climb. `PULL UP`
+  indicates that the estimated start has been reached or passed.
+- `PATH` shows current and reference flight-path angles. The moving bar
+  rises toward the brackets as the reference angle approaches.
+- `RELEASE` is a manual cue within 3° of the reference and 5° of track
+  alignment, subject to the game's current range, arc, speed and station checks.
+  `ABOVE CUE` indicates an overshoot. `AWAY` confirms assignment for two seconds.
+  The vanilla range ladder can show SHOOT earlier because it has no LOFT angle check.
+
+The `[Loft]` section in `local.no.gpd.cfg` controls `Modifier`, `PathAngle`
+(25°) and `PullSeconds` (3 s). These are game tuning defaults. The preview
+samples the game's range calculation at a projected altitude assuming a
+constant-speed pull. It cannot predict speed loss, terrain clearance, or
+the exact path of a guided bomb. The separate ToF remains an estimate.
 
 ## Target camera and impact checks
 

@@ -66,6 +66,33 @@ internal struct PointBounds
 
 internal static class Readout
 {
+    public static float PullCountdown(float remaining, float height, float preview, float closing)
+    {
+        if (!Valid(preview) || preview <= Math.Abs(height) || !(closing > 1)) return float.NaN;
+        return (remaining - (float)Math.Sqrt(preview*preview - height*height)) / closing;
+    }
+
+    // Display decisions only. The game supplies both range limits.
+    public static string LoftCue(float turn, float path, float goal, float countdown,
+        float distance, float min, float max, bool inArc, bool fastEnough)
+    {
+        if (!Valid(distance) || !Valid(max) || !(min >= 0 && min < max) ||
+            !(Math.Abs(turn) <= 180) || !(Math.Abs(path) <= 90) || !(goal >= 10 && goal <= 45)) return "NO DATA";
+        if (Math.Abs(turn) >= 90) return "TARGET BEHIND";
+        if (distance < min) return "TOO CLOSE";
+        if (!fastEnough) return "TOO SLOW";
+        if (Math.Abs(turn) > 5) return "ALIGN";
+        if (path > goal + 3) return "ABOVE CUE";
+        if (path >= goal - 3)
+        {
+            if (!inArc) return "OUT OF ARC";
+            return distance <= max ? "RELEASE" : "OUT OF RANGE";
+        }
+        if (float.IsNaN(countdown) || float.IsInfinity(countdown)) return "NO DATA";
+        if (countdown >= .05f) return "PULL IN ~" + countdown.ToString("F1") + "s";
+        return "PULL UP";
+    }
+
     public static string PointInfo(int id, string range)
     {
         return "G" + id.ToString("00") + "\n\n\n" + range;
