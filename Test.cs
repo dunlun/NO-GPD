@@ -112,6 +112,27 @@ class Test
               MarkerDisplay.Next(MarkerMode.Hidden) == MarkerMode.All);
         Check(MarkerDisplay.Size(float.NaN) == 1f && MarkerDisplay.Size(float.PositiveInfinity) == 1f);
         Check(MarkerDisplay.Size(-1) == .5f && MarkerDisplay.Size(3) == 2f && MarkerDisplay.Size(1.25f) == 1.25f);
+        var preview = new MarkerSettings(MarkerMode.All, MarkerMode.Selected, 1f, 100f);
+        preview.Adjust(-1);
+        Check(preview.Cockpit == MarkerMode.Hidden && preview.Map == MarkerMode.Selected);
+        preview.Move(1);
+        preview.Adjust(1);
+        Check(preview.Map == MarkerMode.Hidden);
+        preview.Move(1);
+        preview.Adjust(-1);
+        Check(preview.Size == .95f);
+        for (int i = 0; i < 50; i++) preview.Adjust(1);
+        Check(preview.Size == 2f);
+        preview.Move(1);
+        preview.Adjust(1);
+        Check(preview.Radius == 104f);
+        preview.Move(1);
+        Check(preview.Row == 0);
+        preview.Move(-1);
+        Check(preview.Row == 3);
+        for (int i = 0; i < 100; i++) preview.Adjust(-1);
+        Check(preview.Radius == 16f && MarkerSettings.ClampRadius(500) == 300f);
+        Check(MarkerSettings.ClampRadius(float.NaN) == 100f);
         Check(Compatibility.SupportsPoints("PAB-80LR") && Compatibility.SupportsPoints("PAB-125"));
         foreach (string code in new[]{"PAB-80LR","PAB-250LR","GBM-500LR","AGM-48","AGM-68",
             "Eyeball Mk.II","ATP-1","Tusko-B","AT-145","AGM-27","PGM-400LR","P3KLR"})

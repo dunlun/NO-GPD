@@ -1,4 +1,4 @@
-# NO-GPD 0.9.4
+# NO-GPD 0.9.5
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -21,6 +21,22 @@ use the game's map and camera APIs. In-game compatibility remains unverified.
 
 ## Marker visibility and size
 
+Press **Ctrl+F8** in the cockpit or expanded map to open the live preview.
+You can also bind **GPD Settings** in NO-HOTAS to open or discard it.
+
+| Key | Action |
+|---|---|
+| Up / Down | Choose cockpit visibility, map visibility, icon size or hold radius |
+| Left / Right | Change mode, adjust size by 5 percentage points or radius by 4 pixels |
+| Enter | Save all displayed values as defaults, including temporary visibility modes |
+| Ctrl+F8 again | Discard the preview and restore the previous settings |
+
+Changing aircraft also discards unsaved edits. The panel suspends NO-GPD
+placement, deletion and cycling while open. It leaves the simulation running
+and game controls active, including Fire and Select. Check for overlapping
+bindings before using the panel in flight. Set `Settings = None` to disable
+the keyboard shortcut or replace `F8` to change the key used with Ctrl.
+
 Edit `BepInEx/config/local.no.gpd.cfg` with the game closed. The defaults are:
 
 ```ini
@@ -31,6 +47,10 @@ IconSize = 1
 
 [Keys]
 Visibility = None
+Settings = F8
+
+[Selection]
+HoldRadius = 100
 ```
 
 Set `Visibility` to an unused Unity key or bind **GPD Visibility** under

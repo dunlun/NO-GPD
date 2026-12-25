@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.9.4")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.9.5")]
 public sealed partial class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -26,9 +26,13 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     System.Func<bool> visibilityButton;
     MarkerMode Mode(bool map)
     {
+        if (settings != null) return map ? settings.Map : settings.Cockpit;
         return map ? (mapOverride ?? mapMode.Value) : (cockpitOverride ?? cockpitMode.Value);
     }
-    float IconSize { get { return MarkerDisplay.Size(iconSize.Value); } }
+    float IconSize { get { return settings != null ? settings.Size : MarkerDisplay.Size(iconSize.Value); } }
+    MarkerSettings settings;
+    ConfigEntry<KeyCode> settingsKey;
+    System.Func<bool> settingsButton;
     System.Func<bool> placeButton, cycleButton, removeButton, clearButton;
     public void RegisterNoHotas(System.Func<string,string,System.Func<bool>> bind)
     {
@@ -37,6 +41,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         removeButton = bind("GPD Remove", remove.Value.ToString());
         clearButton = bind("GPD Clear all", "Ctrl+" + remove.Value);
         visibilityButton = bind("GPD Visibility", visibilityKey.Value.ToString());
+        settingsButton = bind("GPD Settings", "Ctrl+" + settingsKey.Value);
     }
     static GroundPointDesignator instance;
     Harmony harmony;
@@ -70,6 +75,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         cycle = Config.Bind("Keys", "Cycle", KeyCode.RightBracket, "Cancel selection and focus next marker for editing.");
         remove = Config.Bind("Keys", "Remove", KeyCode.Backspace, "Ctrl to clear all.");
         visibilityKey = Config.Bind("Keys", "Visibility", KeyCode.None, "Cycle markers in the current view until changing aircraft.");
+        settingsKey = Config.Bind("Keys", "Settings", KeyCode.F8, "Hold Ctrl and press this key to preview marker settings. None disables the shortcut.");
         cockpitMode = Config.Bind("Markers", "Cockpit", MarkerMode.All, "Initial cockpit marker visibility.");
         mapMode = Config.Bind("Markers", "Map", MarkerMode.All, "Initial expanded map marker visibility.");
         iconSize = Config.Bind("Markers", "IconSize", 1f, "Point icon size multiplier (0.5 to 2).");
@@ -225,7 +231,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         int id = NearestId(map, camera, cursor, distances);
         if (batch)
         {
-            float radius = Mathf.Clamp(batchRadius.Value, 16, 300);
+            float radius = settings != null ? settings.Radius : MarkerSettings.ClampRadius(batchRadius.Value);
             if (!Points<GlobalPosition>.WithinRadius(distances, radius)) return false;
             if (CombatHUD.i.HasTargets) CombatHUD.i.DeselectAll(false);
             int added = points.SelectNearby(distances, radius);
@@ -662,6 +668,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             if (!ReferenceEquals(aircraft, null))
             {
                 aircraft = null;
+                settings = null;
                 points.Clear();
                 watch.Clear("flight ended");
             }
@@ -687,6 +694,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             System.Array.Clear(results, 0, results.Length);
             notice = null;
             aircraft = current;
+            settings = null;
             cockpitOverride = mapOverride = null;
             firstPlacement = true;
             checkedStation = null;
@@ -733,6 +741,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         if (!aircraft || !DynamicMap.i || Time.timeScale <= 0 ||
             (!DynamicMap.mapMaximized && !Cockpit())) return;
         if (TextFocused()) return;
+        if (ReadSettings()) return;
         if ((visibilityKey.Value != KeyCode.None && Input.GetKeyDown(visibilityKey.Value)) ||
             (visibilityButton != null && visibilityButton()))
         {
@@ -766,6 +775,61 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             points.Place(point);
             Notify("Placed G" + points.Number(points.Count - 1).ToString("00"));
         }
+    }
+
+    bool ReadSettings()
+    {
+        if ((settingsKey.Value != KeyCode.None && Input.GetKeyDown(settingsKey.Value) &&
+            (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))) ||
+            (settingsButton != null && settingsButton()))
+        {
+            if (settings == null)
+                settings = new MarkerSettings(Mode(false), Mode(true), IconSize, batchRadius.Value);
+            else
+            {
+                settings = null;
+                Notify("Settings discarded");
+            }
+            return true;
+        }
+        if (settings == null) return false;
+        if (Input.GetKeyDown(KeyCode.UpArrow)) settings.Move(-1);
+        else if (Input.GetKeyDown(KeyCode.DownArrow)) settings.Move(1);
+        else if (Input.GetKeyDown(KeyCode.LeftArrow)) settings.Adjust(-1);
+        else if (Input.GetKeyDown(KeyCode.RightArrow)) settings.Adjust(1);
+        else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) SaveSettings();
+        return true;
+    }
+
+    void SaveSettings()
+    {
+        bool autoSave = Config.SaveOnConfigSet;
+        var oldCockpit = cockpitMode.Value;
+        var oldMap = mapMode.Value;
+        float oldSize = iconSize.Value, oldRadius = batchRadius.Value;
+        try
+        {
+            Config.SaveOnConfigSet = false;
+            cockpitMode.Value = settings.Cockpit;
+            mapMode.Value = settings.Map;
+            iconSize.Value = settings.Size;
+            batchRadius.Value = settings.Radius;
+            Config.Save();
+        }
+        catch (System.Exception ex)
+        {
+            cockpitMode.Value = oldCockpit;
+            mapMode.Value = oldMap;
+            iconSize.Value = oldSize;
+            batchRadius.Value = oldRadius;
+            Logger.LogWarning("Cannot save marker settings: " + ex);
+            Notify("Save failed; retry or discard");
+            return;
+        }
+        finally { Config.SaveOnConfigSet = autoSave; }
+        cockpitOverride = mapOverride = null;
+        settings = null;
+        Notify("Marker settings saved");
     }
 
     bool Pick(out GlobalPosition point)
@@ -1050,6 +1114,42 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         finally { GUI.matrix = original; }
     }
 
+    void DrawSettings()
+    {
+        if (settings == null || Time.timeScale <= 0 || TextFocused()) return;
+        float scale = Mathf.Min(MarkerScale, Screen.width / 430f, Screen.height / 290f);
+        float x = 24 * scale, y = (Screen.height - 248 * scale) * .5f;
+        var old = GUI.color;
+        GUI.color = new Color(.025f,.075f,.085f,.96f);
+        GUI.DrawTexture(new Rect(x,y,380*scale,248*scale), Texture2D.whiteTexture);
+        GUI.color = MarkerColor;
+        GUI.DrawTexture(new Rect(x,y,380*scale,2*scale), Texture2D.whiteTexture);
+        symbology.fontSize = Mathf.RoundToInt(15 * scale);
+        GUI.Label(new Rect(x+16*scale,y+12*scale,350*scale,24*scale), "NO-GPD    /    MARKER SETTINGS", symbology);
+        for (int i = 0; i < 4; i++)
+        {
+            float top = y + (46 + i*32)*scale;
+            bool focus = i == settings.Row;
+            if (focus)
+            {
+                GUI.color = new Color(.24f,.55f,.42f,.5f);
+                GUI.DrawTexture(new Rect(x+8*scale,top,364*scale,30*scale), Texture2D.whiteTexture);
+            }
+            GUI.color = focus ? Color.white : MarkerColor;
+            string title = i == 0 ? "Cockpit" : i == 1 ? "Expanded map" : i == 2 ? "Icon size" : "Hold radius";
+            string value = i == 0 ? settings.Cockpit.ToString() : i == 1 ? settings.Map.ToString() :
+                i == 2 ? settings.Size.ToString("P0") : settings.Radius.ToString("0.#") + " px";
+            GUI.Label(new Rect(x+16*scale,top+5*scale,195*scale,24*scale), title, symbology);
+            GUI.Label(new Rect(x+218*scale,top+5*scale,150*scale,24*scale), focus ? "<  " + value + "  >" : value, symbology);
+        }
+        symbology.fontSize = Mathf.RoundToInt(13 * scale);
+        GUI.color = Color.white;
+        GUI.Label(new Rect(x+16*scale,y+185*scale,355*scale,24*scale), "Up / Down: choose     Left / Right: adjust", symbology);
+        string close = settingsKey.Value == KeyCode.None ? "HOTAS" : "Ctrl+" + settingsKey.Value;
+        GUI.Label(new Rect(x+16*scale,y+209*scale,355*scale,24*scale), "Enter: save     " + close + ": discard", symbology);
+        GUI.color = old;
+    }
+
     void OnGUI()
     {
         if (Event.current.type != EventType.Repaint || !aircraft || !DynamicMap.i) return;
@@ -1072,7 +1172,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         if (notice != null && Time.unscaledTime < expiry)
             Caption(24, 78, notice, hud);
         var mode = Mode(DynamicMap.mapMaximized);
-        if (mode == MarkerMode.Hidden) { GUI.color = old; return; }
+        if (mode == MarkerMode.Hidden) { GUI.color = old; DrawSettings(); return; }
         float scale = MarkerScale;
         float iconScale = scale * IconSize;
         symbology.fontSize = Mathf.RoundToInt(14f * scale);
@@ -1112,5 +1212,6 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         symbology.alignment = TextAnchor.UpperLeft;
         MapFont(null);
         GUI.color = old;
+        DrawSettings();
     }
 }

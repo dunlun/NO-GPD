@@ -3,6 +3,37 @@ using System.Collections.Generic;
 
 internal enum MarkerMode { All, Selected, Hidden }
 
+internal sealed class MarkerSettings
+{
+    public MarkerMode Cockpit, Map;
+    public float Size, Radius;
+    public int Row;
+    public MarkerSettings(MarkerMode cockpit, MarkerMode map, float size, float radius)
+    {
+        Cockpit = cockpit;
+        Map = map;
+        Size = MarkerDisplay.Size(size);
+        Radius = ClampRadius(radius);
+    }
+
+    public static float ClampRadius(float value)
+    {
+        return float.IsNaN(value) || float.IsInfinity(value) ? 100f : Math.Max(16f, Math.Min(300f, value));
+    }
+
+    public void Move(int direction) { Row = (Row + direction + 4) % 4; }
+    public void Adjust(int direction)
+    {
+        switch (Row)
+        {
+            case 0: Cockpit = (MarkerMode)(((int)Cockpit + direction + 3) % 3); break;
+            case 1: Map = (MarkerMode)(((int)Map + direction + 3) % 3); break;
+            case 2: Size = MarkerDisplay.Size((float)Math.Round(Size + .05 * direction, 2)); break;
+            case 3: Radius = ClampRadius(Radius + 4 * direction); break;
+        }
+    }
+}
+
 internal static class MarkerDisplay
 {
     public static bool Visible(MarkerMode mode, bool selected)
