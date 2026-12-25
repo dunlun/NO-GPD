@@ -104,6 +104,14 @@ class Test
         Check(groups.Label(2,3) == "G03 +2" && groups.Label(0,1) == null && groups.Label(3,4) == "G04");
         groups.Clear();
         Check(groups.Label(2,3) == null);
+        Check(MarkerDisplay.Visible(MarkerMode.All, false) && MarkerDisplay.Visible(MarkerMode.All, true));
+        Check(!MarkerDisplay.Visible(MarkerMode.Selected, false) && MarkerDisplay.Visible(MarkerMode.Selected, true));
+        Check(!MarkerDisplay.Visible(MarkerMode.Hidden, false) && !MarkerDisplay.Visible(MarkerMode.Hidden, true));
+        Check(MarkerDisplay.Next(MarkerMode.All) == MarkerMode.Selected &&
+              MarkerDisplay.Next(MarkerMode.Selected) == MarkerMode.Hidden &&
+              MarkerDisplay.Next(MarkerMode.Hidden) == MarkerMode.All);
+        Check(MarkerDisplay.Size(float.NaN) == 1f && MarkerDisplay.Size(float.PositiveInfinity) == 1f);
+        Check(MarkerDisplay.Size(-1) == .5f && MarkerDisplay.Size(3) == 2f && MarkerDisplay.Size(1.25f) == 1.25f);
         Check(Compatibility.SupportsPoints("PAB-80LR") && Compatibility.SupportsPoints("PAB-125"));
         foreach (string code in new[]{"PAB-80LR","PAB-250LR","GBM-500LR","AGM-48","AGM-68",
             "Eyeball Mk.II","ATP-1","Tusko-B","AT-145","AGM-27","PGM-400LR","P3KLR"})

@@ -1,6 +1,27 @@
 using System;
 using System.Collections.Generic;
 
+internal enum MarkerMode { All, Selected, Hidden }
+
+internal static class MarkerDisplay
+{
+    public static bool Visible(MarkerMode mode, bool selected)
+    {
+        return mode == MarkerMode.All || (mode == MarkerMode.Selected && selected);
+    }
+
+    public static MarkerMode Next(MarkerMode mode)
+    {
+        return mode == MarkerMode.All ? MarkerMode.Selected :
+            mode == MarkerMode.Selected ? MarkerMode.Hidden : MarkerMode.All;
+    }
+
+    public static float Size(float value)
+    {
+        return float.IsNaN(value) || float.IsInfinity(value) ? 1f : Math.Max(.5f, Math.Min(2f, value));
+    }
+}
+
 // Group only the captions. Hit testing and every square stay at the real point.
 internal sealed class CaptionGroups
 {

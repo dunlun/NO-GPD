@@ -1,4 +1,4 @@
-# NO-GPD 0.9.3
+# NO-GPD 0.9.4
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -18,6 +18,31 @@ Replace the previous DLL when switching. All profiles share `local.no.gpd` and
 the same settings. Install add-ons and their own prerequisites separately.
 The profile determines BepInEx dependency checks and load order. All builds
 use the game's map and camera APIs. In-game compatibility remains unverified.
+
+## Marker visibility and size
+
+Edit `BepInEx/config/local.no.gpd.cfg` with the game closed. The defaults are:
+
+```ini
+[Markers]
+Cockpit = All
+Map = All
+IconSize = 1
+
+[Keys]
+Visibility = None
+```
+
+Set `Visibility` to an unused Unity key or bind **GPD Visibility** under
+**Settings > HOTAS > Mods**. Each press cycles the current view through
+`All`, `Selected`, and `Hidden`. The expanded map and cockpit remember
+their modes independently until you change aircraft. `IconSize` scales
+point icons from 0.5 to 2 while keeping native text at its usual size.
+
+Hidden points do not intercept taps or hold selection in that view.
+Use `All` to select new points. **Hiding a selected marker leaves it
+selected.** Fire, Cancel, the target list, launch cues and EOTS still work.
+Placement and deletion remain available in every mode.
 
 ## Controls
 

@@ -37,7 +37,7 @@ public sealed partial class GroundPointDesignator
 
     bool PointView()
     {
-        return aircraft && InSoloFlight() && points.Remaining > 0 && !DynamicMap.mapMaximized &&
+        return aircraft && InSoloFlight() && points.Remaining > 0 && Mode(false) != MarkerMode.Hidden && !DynamicMap.mapMaximized &&
             CombatHUD.i && !CombatHUD.i.HasTargets && Cockpit();
     }
 
@@ -103,11 +103,12 @@ public sealed partial class GroundPointDesignator
                     inputs = inputs, screenData = ___activeMarkers.AsParallelWriter()
                 };
                 int slice = PhysicalHUDMarkerAtlas.GetSliceIndex(sprite);
+                float size = self.buildingScale * self.IconSize;
                 for (int i = 0; i < count; i++)
                 {
                     inputs[i] = new Manager.MarkerInput {
                         worldPos = self.points.Selection(i).ToLocalPosition(),
-                        baseIconSize = self.buildingScale, color = ___cachedSelectedColor.a > 0
+                        baseIconSize = size, color = ___cachedSelectedColor.a > 0
                             ? ___cachedSelectedColor : PointMonitor.SelectionColor().linear,
                         firstSpottedTime = -100f, iconIndex = slice, isSelected = 1, drawState = 1
                     };
@@ -183,7 +184,7 @@ public sealed partial class GroundPointDesignator
                 image.enabled = true;
                 image.sprite = buildingIcon;
                 image.color = PointMonitor.SelectionColor();
-                image.rectTransform.sizeDelta = Vector2.one * (30f * buildingScale * Screen.height / 1080f);
+                image.rectTransform.sizeDelta = Vector2.one * (30f * buildingScale * IconSize * Screen.height / 1080f);
                 image.transform.position = screen;
             }
             markerFrame = Time.frameCount;

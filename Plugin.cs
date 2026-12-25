@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.9.3")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.9.4")]
 public sealed partial class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -19,6 +19,16 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     float nextRelease, releaseDeadline;
     bool continuing;
     ConfigEntry<KeyCode> place, cycle, remove;
+    ConfigEntry<KeyCode> visibilityKey;
+    ConfigEntry<MarkerMode> cockpitMode, mapMode;
+    ConfigEntry<float> iconSize;
+    MarkerMode? cockpitOverride, mapOverride;
+    System.Func<bool> visibilityButton;
+    MarkerMode Mode(bool map)
+    {
+        return map ? (mapOverride ?? mapMode.Value) : (cockpitOverride ?? cockpitMode.Value);
+    }
+    float IconSize { get { return MarkerDisplay.Size(iconSize.Value); } }
     System.Func<bool> placeButton, cycleButton, removeButton, clearButton;
     public void RegisterNoHotas(System.Func<string,string,System.Func<bool>> bind)
     {
@@ -26,6 +36,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         cycleButton = bind("GPD Cycle", cycle.Value.ToString());
         removeButton = bind("GPD Remove", remove.Value.ToString());
         clearButton = bind("GPD Clear all", "Ctrl+" + remove.Value);
+        visibilityButton = bind("GPD Visibility", visibilityKey.Value.ToString());
     }
     static GroundPointDesignator instance;
     Harmony harmony;
@@ -58,6 +69,10 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         place = Config.Bind("Keys", "Place", KeyCode.G, "Place one unselected marker per press.");
         cycle = Config.Bind("Keys", "Cycle", KeyCode.RightBracket, "Cancel selection and focus next marker for editing.");
         remove = Config.Bind("Keys", "Remove", KeyCode.Backspace, "Ctrl to clear all.");
+        visibilityKey = Config.Bind("Keys", "Visibility", KeyCode.None, "Cycle markers in the current view until changing aircraft.");
+        cockpitMode = Config.Bind("Markers", "Cockpit", MarkerMode.All, "Initial cockpit marker visibility.");
+        mapMode = Config.Bind("Markers", "Map", MarkerMode.All, "Initial expanded map marker visibility.");
+        iconSize = Config.Bind("Markers", "IconSize", 1f, "Point icon size multiplier (0.5 to 2).");
         batchRadius = Config.Bind("Selection", "HoldRadius", 100f, "Radius in screen pixels for holding Select (16-300).");
         try
         {
@@ -168,7 +183,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         if (!self || !DynamicMap.mapMaximized || !InSoloFlight()) return true;
         self.heldSelect = SelectOwner.None;
         self.mapPress = false;
-        if (!self.aircraft || self.aircraft.disabled || !CombatHUD.i || self.points.Count == 0 ||
+        if (!self.aircraft || self.aircraft.disabled || !CombatHUD.i || self.points.Count == 0 || self.Mode(true) == MarkerMode.Hidden ||
             !DynamicMap.i || !DynamicMap.i.mapImage || DynamicMap.i.mapDimension <= 0 ||
             !DynamicMap.i.IsCursorInMapRectangle() || Time.timeScale <= 0 || TextFocused()) return true;
         self.mapCursor = Input.mousePosition;
@@ -200,6 +215,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
 
     bool SelectGround(bool map, bool batch, Vector3 cursor)
     {
+        if (Mode(map) == MarkerMode.Hidden) return false;
         if (!InSoloFlight() || !aircraft || aircraft.disabled || !DynamicMap.i || !CombatHUD.i ||
             Time.timeScale <= 0 || TextFocused() || points.Count == 0) return false;
         Camera camera = Cockpit();
@@ -217,7 +233,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             return true;
         }
         int nearest = points.ResolveTap(pressedId, id);
-        if (nearest < 0) return false;
+        if (nearest < 0 || !MarkerDisplay.Visible(Mode(map), points.Selected(nearest))) return false;
         if (CombatHUD.i.HasTargets) CombatHUD.i.DeselectAll(false);
         points.Toggle(nearest);
         Notify((points.Selected(nearest) ? "Selected G" : "Deselected G") +
@@ -228,9 +244,16 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     int NearestId(bool map, Camera camera, Vector3 cursor, float[] distances)
     {
         int nearest = -1;
-        float distance = Mathf.Pow(Mathf.Max(24f, 26f * MarkerScale), 2);
+        var mode = Mode(map);
+        if (mode == MarkerMode.Hidden && distances == null) return -1;
+        float distance = Mathf.Pow(Mathf.Max(24f, 26f * MarkerScale * IconSize), 2);
         for (int i = 0; i < points.Count; i++)
         {
+            if (!MarkerDisplay.Visible(mode, points.Selected(i)))
+            {
+                if (distances != null) distances[i] = float.PositiveInfinity;
+                continue;
+            }
             Vector3 marker = Project(points[i], map, camera);
             if ((!map && marker.z <= 0) || marker.x < 0 || marker.y < 0 ||
                 marker.x > Screen.width || marker.y > Screen.height)
@@ -664,6 +687,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             System.Array.Clear(results, 0, results.Length);
             notice = null;
             aircraft = current;
+            cockpitOverride = mapOverride = null;
             firstPlacement = true;
             checkedStation = null;
             bombingStation = null;
@@ -709,6 +733,16 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         if (!aircraft || !DynamicMap.i || Time.timeScale <= 0 ||
             (!DynamicMap.mapMaximized && !Cockpit())) return;
         if (TextFocused()) return;
+        if ((visibilityKey.Value != KeyCode.None && Input.GetKeyDown(visibilityKey.Value)) ||
+            (visibilityButton != null && visibilityButton()))
+        {
+            bool map = DynamicMap.mapMaximized;
+            var mode = MarkerDisplay.Next(Mode(map));
+            if (map) mapOverride = mode;
+            else cockpitOverride = mode;
+            pressedId = -1;
+            Notify((map ? "Map" : "Cockpit") + " markers: " + mode);
+        }
         bool deleting = Input.GetKeyDown(remove.Value);
         if ((deleting && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))) ||
             (clearButton != null && clearButton())) points.Clear();
@@ -778,12 +812,15 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     void GroupCaptions(bool map, Camera cam, float scale)
     {
         groups.Clear();
+        var mode = Mode(map);
+        if (mode == MarkerMode.Hidden) return;
         int active = points.Active;
         // Prefer the active marker, then other selected points, then map-only labels.
         for (int pass = 0; pass < (map ? 3 : 2); pass++)
         for (int i = 0; i < points.Count; i++)
         {
             if ((i == active ? 0 : points.Selected(i) ? 1 : 2) != pass) continue;
+            if (!MarkerDisplay.Visible(mode, points.Selected(i))) continue;
             var screen = Project(points[i], map, cam);
             if ((!map && screen.z <= 0) || screen.x < 0 || screen.y < 0 ||
                 screen.x > Screen.width || screen.y > Screen.height) continue;
@@ -854,6 +891,8 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             int used = 0;
             float scale = MarkerScale;
             UpdateLegacyIcons(cam);
+            var mode = Mode(false);
+            float iconScale = scale * IconSize;
             bool nativeCaption = NativeCaption();
             int active = points.Active;
             if (!nativeCaption || points.Remaining == 0) GroupCaptions(false, cam, scale);
@@ -861,13 +900,14 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             for (int i = 0; i < points.Count; i++)
             {
                 bool locked = points.Selected(i);
+                if (!MarkerDisplay.Visible(mode, locked)) continue;
                 if (locked && nativeCaption) continue;
                 if (!locked && active != i) continue;
                 string caption = groups.Label(i, points.Number(i));
                 if (caption == null) continue;
                 Vector3 screen = Project(points[i], false, cam);
                 if (screen.z <= 0) continue;
-                float gap = Mathf.Round((locked ? 15f : 7f)*scale) + 9f*scale;
+                float gap = Mathf.Round((locked ? 15f : 7f)*iconScale) + 9f*scale;
                 HudLabel(used++, screen.x, screen.y+gap, caption,
                     locked ? selected : MarkerColor, scale);
                 if (!locked) continue;
@@ -1031,7 +1071,10 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
                 Caption(24, 136 + i * 24, results[i], hud);
         if (notice != null && Time.unscaledTime < expiry)
             Caption(24, 78, notice, hud);
+        var mode = Mode(DynamicMap.mapMaximized);
+        if (mode == MarkerMode.Hidden) { GUI.color = old; return; }
         float scale = MarkerScale;
+        float iconScale = scale * IconSize;
         symbology.fontSize = Mathf.RoundToInt(14f * scale);
         symbology.alignment = TextAnchor.MiddleCenter;
         bool drawLabels = DynamicMap.mapMaximized || !labelCanvas || !labelCanvas.enabled;
@@ -1041,6 +1084,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         for (int i = 0; i < points.Count; i++)
         {
             bool locked = points.Selected(i);
+            if (!MarkerDisplay.Visible(mode, locked)) continue;
             if (locked && nativeMarkers && !drawLabels) continue;
             Vector3 screen = Project(points[i], DynamicMap.mapMaximized, cam);
             if (!DynamicMap.mapMaximized && screen.z <= 0) continue;
@@ -1048,7 +1092,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             Color tint = locked ? selected : hud;
             GUI.color = tint;
             float y = Screen.height - screen.y;
-            float r = Mathf.Round((locked ? 15f : 7f) * scale);
+            float r = Mathf.Round((locked ? 15f : 7f) * iconScale);
             if (!nativeIcon) Square(screen.x,y,r,Mathf.Max(1f, (locked ? 1.7f : 1.4f) * scale),locked);
             if (!drawLabels || (locked && !DynamicMap.mapMaximized && NativeCaption())) continue;
             string id = groups.Label(i, points.Number(i));
