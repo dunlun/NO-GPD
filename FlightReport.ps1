@@ -26,22 +26,65 @@ function ReadFlight {
 }
 
 $rows = [Collections.Generic.List[object]]::new()
+$sessions = [Collections.Generic.List[object]]::new()
+$flights = [Collections.Generic.List[object]]::new()
+$run = $flight = $null
+$version = $hotas = $null
 $byId = @{}
 $legacy = @{}
 $session = 0
 $aircraft = $weapon = '?'
 $assignments = $unresolved = $duplicates = 0
-foreach ($line in (ReadFlight | Where-Object { $_ -match 'Ground Point Designator\]' })) {
+foreach ($line in (ReadFlight | Where-Object { $_ -match 'Ground Point Designator|NO-HOTAS' })) {
+    if ($line -match 'Loading \[Ground Point Designator ([^\]]+)\]') {
+        $version = $Matches[1]
+        $run = $flight = $null
+        continue
+    }
+    if ($line -match 'Loading \[NO-HOTAS ([^\]]+)\]') {
+        if ($run) { $run.HOTAS = $Matches[1] }
+        else { $hotas = $Matches[1] }
+        continue
+    }
+    if ($line -match 'HOTAS mod buttons: (.+)') {
+        if ($run) {
+            $run.GpdButtons = @($Matches[1] -split ',\s*' | Where-Object { $_ -like 'GPD *' } | Sort-Object -Unique).Count
+        }
+        continue
+    }
+    if ($line -notmatch 'Ground Point Designator\]') { continue }
     $text = ($line -split 'Ground Point Designator\]\s*',2)[1]
-    if ($text -match '^NO-GPD profile:') {
+    if ($text -match '^NO-GPD profile: (.+)') {
         $session++
+        $run = [pscustomobject]@{
+            Session=$session; Version=$version; Profile=$Matches[1]; HOTAS=$hotas; GpdButtons=$null
+            ReleaseHooks=$false; Optical=$false; Laser=$false; Atlatl=$false; WarningsOrErrors=0
+        }
+        $sessions.Add($run)
+        $flight = $version = $hotas = $null
         $legacy = @{}
         $aircraft = $weapon = '?'
     }
+    if ($run) {
+        if ($line -match '\[(Warning|Error|Fatal)\s*:\s*Ground Point Designator\]') { $run.WarningsOrErrors++ }
+        if ($text -like 'Native Select, target camera and single-player release hooks ready*') { $run.ReleaseHooks = $true }
+        if ($text -eq 'Optical native point updates ready') { $run.Optical = $true }
+        if ($text -eq 'Laser native point timing ready') { $run.Laser = $true }
+        if ($text -eq 'AGM-76 Atlatl point hooks ready') { $run.Atlatl = $true }
+    }
     if ($text -match '^Point controls active: (.+)') {
         $aircraft = $Matches[1]
+        $flight = [pscustomobject]@{
+            Session=$session; Aircraft=$aircraft; Font=$null; Placed=0; Saved=0; Assignments=0
+        }
+        $flights.Add($flight)
         $legacy = @{}
         $weapon = '?'
+    }
+    if ($flight) {
+        if ($text -match '^Marker font: (.+)') { $flight.Font = $Matches[1] }
+        if ($text -match '^GPD: Placed G\d+') { $flight.Placed++ }
+        if ($text -eq 'GPD: Marker settings saved') { $flight.Saved++ }
     }
     if ($text -match '^Local release: (.+?) / ') { $weapon = $Matches[1]; continue }
     $id = $null
@@ -67,6 +110,7 @@ foreach ($line in (ReadFlight | Where-Object { $_ -match 'Ground Point Designato
         }
         $weapon = '?'
         $assignments++
+        if ($flight) { $flight.Assignments++ }
         $unresolved++
         continue
     }
@@ -106,7 +150,7 @@ foreach ($line in (ReadFlight | Where-Object { $_ -match 'Ground Point Designato
     $rows.Add($row)
     if ($id) { $byId[$id] = $row }
 }
-if (!$rows.Count -and !$assignments) { throw 'No NO-GPD flight records found' }
+if (!$rows.Count -and !$assignments -and !$sessions.Count -and !$flights.Count) { throw 'No NO-GPD flight records found' }
 $values = @($rows | Where-Object { $null -ne $_.Metres } | ForEach-Object Metres | Sort-Object)
 $median = $null
 if ($values.Count) {
@@ -120,6 +164,13 @@ $summary = [pscustomobject]@{
     Within10m=@($values | Where-Object { $_ -le 10 }).Count
     MedianMetres=$median; DuplicateIDs=$duplicates
 }
-if ($PassThru) { return [pscustomobject]@{Summary=$summary; Rows=$rows.ToArray()} }
+if ($PassThru) {
+    return [pscustomobject]@{
+        Summary=$summary; Rows=$rows.ToArray(); Sessions=$sessions.ToArray(); Flights=$flights.ToArray()
+    }
+}
+$sessions | Format-Table -AutoSize -Wrap
+$flights | Format-Table -AutoSize -Wrap
+if (!$assignments -and !$rows.Count) { Write-Output 'No assignments or outcomes recorded.'; return }
 $summary | Format-List
 $rows | Format-Table -AutoSize -Wrap

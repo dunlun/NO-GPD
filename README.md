@@ -119,6 +119,12 @@ active marker and `Ctrl+Backspace` clears all markers. F7 is unused.
 Changing aircraft clears the list. Key presses also reach the game and other
 mods; rebind conflicts in `BepInEx/config/local.no.gpd.cfg`.
 
+On the tested combined installation, CNO-EVIL uses `RightBracket` for
+minimap zoom and `F8` for the datalink overlay. NO-Audio also listens
+for `F8` even with Ctrl held. Check those assignments before using the
+defaults. For HOTAS-only use of those actions, bind **GPD Cycle** and
+**GPD Settings** first, then set `Cycle = None` and `Settings = None`.
+
 ## One press per selection
 
 Press Fire once for one salvo. Each selected point gets one round in selection
@@ -212,7 +218,14 @@ Run the standalone Windows PowerShell script from the source directory:
 
 For ZIP or 7z input, Windows `tar.exe` streams `LogOutput.log` or, if absent,
 `Player.log`. Only one log is read to avoid duplicate events. Use `-PassThru`
-to return `Summary` and `Rows` for further processing. No game installation
+to return `Summary`, `Rows`, `Sessions` and `Flights` for further processing.
+Sessions show startup messages, including the number of registered GPD
+buttons. A false readiness flag means no matching log message was seen.
+`WarningsOrErrors` counts NO-GPD logger entries only. Flights start at
+each `Point controls active` line. `Placed`, `Saved` and `Assignments`
+count observed events; zero counts do not verify functionality. Registration
+alone does not demonstrate a binding, and a save requires a separate restart
+check for persistence. No game installation
 or online service is required.
 
 `Shot` is session:ID. `Lost` has an explicit tracking-end reason; `Open`

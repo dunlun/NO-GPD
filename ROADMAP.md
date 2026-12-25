@@ -1,8 +1,8 @@
 # NO-GPD development order
 
-**0.9.6: ready for single-player compatibility testing.** The target list,
+**0.9.6: single-player compatibility checks in progress.** The target list,
 controls and readability changes are implemented. The current build has
-passed offline checks. Flight validation of this build is still outstanding.
+passed offline checks. Local logs establish initialization only.
 
 The local Git tag `v0.4.0` preserves the FS-12 reference build before the
 next interface changes. It is a rollback point, not a compatibility guarantee.
@@ -21,7 +21,7 @@ next interface changes. It is a rollback point, not a compatibility guarantee.
 4. **Multiplayer last.** After the single-player work, address player-hosted
     sessions and administrator-enabled dedicated servers.
 
-## Evidence before 0.9.6
+## Compatibility evidence
 
 | Version / profile | Aircraft | Observed | Still open |
 |---|---|---|---|
@@ -31,6 +31,13 @@ next interface changes. It is a rollback point, not a compatibility guarantee.
 | 0.9.2 combined | Q-4D Hammerhead | Two AGM-48 events, 0.2 and 0.4 m | Repeat with shot IDs |
 | 0.9.2 combined | A-19 Brawler | Two PAB-250LR events, 0.2 and 1.5 m; conventional bomb events | Four ambiguous outcomes and one unresolved assignment in the old log |
 | 0.9.3 combined | FS-12 | Flight controls and marker font initialized; NO-HOTAS 0.8.1 registered four original actions | No shot records in this session |
+| 0.9.6 combined | FS-12, KR-67, SAH-46 | Two sessions, five aircraft activations, font initialized each time. NO-HOTAS 0.10.0 registered 11 GPD actions in each session. | No placements, settings saves or assignments. Game mode not established by these lines. |
+
+Two keyboard overlaps were found on the 0.9.6 test installation: `F8`
+with NO-Audio and CNO-EVIL, and `RightBracket` with CNO-EVIL minimap
+zoom. Check the [controls](README.md#controls) before testing. The latest
+Unity log also shows five `CameraTVState.UpdateState` exceptions around
+mission teardown. No NO-GPD frames appear in those stacks; cause unknown.
 
 ## Single-player verification checklist
 

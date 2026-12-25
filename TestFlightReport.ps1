@@ -43,6 +43,29 @@ try {
     }
     $r = Report @('GPD: Assigned G01 / 1 of 1; shot=9; weapon=PAB-125')
     if ($r.Summary.Unresolved -ne 1 -or $null -ne $r.Summary.MedianMetres) { throw 'Open shot failed' }
+    @(
+        '[Info : BepInEx] Loading [Ground Point Designator 0.9.6]'
+        '[Info :Ground Point Designator] NO-GPD profile: Aryx-CNO-EVIL'
+        '[Info :Ground Point Designator] Optical native point updates ready'
+        '[Info : BepInEx] Loading [NO-HOTAS 0.10.0]'
+        '[Info : NO-HOTAS] HOTAS mod buttons: GPD Place, CNO Other, GPD Menu Up, GPD Place'
+        '[Info :Ground Point Designator] Point controls active: Pilot [FS-12 Revoker]'
+        '[Info :Ground Point Designator] Marker font: Brass Mono Cozy'
+        '[Info :Ground Point Designator] GPD: Placed G01'
+        '[Info :Ground Point Designator] GPD: Marker settings saved'
+        '[Info :Ground Point Designator] Point controls active: Pilot [KR-67 Ifrit]'
+        '[Warning :Ground Point Designator] Example warning'
+        '[Info :Ground Point Designator] NO-GPD profile: Vanilla'
+    ) | Set-Content -LiteralPath $log -Encoding UTF8
+    $r = & "$PSScriptRoot\FlightReport.ps1" $log -PassThru
+    $run = $r.Sessions[0]
+    if ($r.Rows.Count -or $r.Summary.Assignments -or $r.Sessions.Count -ne 2 -or
+        $run.Version -ne '0.9.6' -or $run.HOTAS -ne '0.10.0' -or $run.GpdButtons -ne 2 -or
+        !$run.Optical -or $run.Laser -or $run.WarningsOrErrors -ne 1 -or $r.Sessions[1].HOTAS -or
+        $r.Flights.Count -ne 2 -or $r.Flights[0].Font -ne 'Brass Mono Cozy' -or
+        $r.Flights[0].Placed -ne 1 -or $r.Flights[0].Saved -ne 1 -or $r.Flights[1].Placed) {
+        throw 'Initialization report failed'
+    }
     Write-Host 'Flight report tests passed'
 } finally {
     Remove-Item -LiteralPath $log
