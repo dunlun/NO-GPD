@@ -104,6 +104,47 @@ class Test
         Check(groups.Label(2,3) == "G03 +2" && groups.Label(0,1) == null && groups.Label(3,4) == "G04");
         groups.Clear();
         Check(groups.Label(2,3) == null);
+        // The first leader wins even when a later one is in an earlier grid cell.
+        groups.Add(100,140,100,1);
+        groups.Add(1,40,100,1);
+        groups.Add(2,90,100,1);
+        Check(groups.Label(100,101) == "G101 +1" && groups.Label(1,2) == "G02");
+        groups.Clear();
+        groups.Add(1,40,100,1,2);
+        groups.Add(100,40,180,1,2);
+        Check(groups.Label(1,7) == "G07 +1" && groups.Label(100,101) == null);
+        groups.Clear();
+        groups.Add(1,40,100,1);
+        groups.Add(100,40,180,1);
+        Check(groups.Label(1,8) == "G08" && groups.Label(100,101) == "G101");
+        var rng = new Random(713);
+        foreach (float scale in new[] {.75f,1f,1.5f,2f})
+        {
+            groups.Clear();
+            var xs = new int[512];
+            var ys = new int[512];
+            var counts = new int[512];
+            for (int i = 0; i < counts.Length; i++)
+            {
+                xs[i] = rng.Next(1920);
+                ys[i] = rng.Next(1080);
+                int j = 0;
+                for (; j < i; j++)
+                    if (counts[j] > 0 && Math.Abs(xs[i]-xs[j]) < 70*scale && Math.Abs(ys[i]-ys[j]) < 64*scale) break;
+                counts[j]++;
+                groups.Add(i,xs[i],ys[i],scale);
+            }
+            for (int i = 0; i < counts.Length; i++)
+                Check(groups.Label(i,i+1) == (counts[i] == 0 ? null :
+                    "G" + (i+1).ToString("00") + (counts[i] > 1 ? " +" + (counts[i]-1) : "")));
+        }
+        foreach (float y in new[] {0f, 10f, 540f, 1079f, 1080f})
+        {
+            float nameY = MarkerDisplay.CaptionY(y,1080,30,18,false);
+            float rangeY = MarkerDisplay.CaptionY(y,1080,30,18,true);
+            Check(nameY >= 9 && nameY <= 1071 && rangeY >= 9 && rangeY <= 1071);
+            Check(Math.Abs(nameY-rangeY) >= 18 && Math.Abs(nameY-y) >= 39 && Math.Abs(rangeY-y) >= 39);
+        }
         Check(MarkerDisplay.Visible(MarkerMode.All, false) && MarkerDisplay.Visible(MarkerMode.All, true));
         Check(!MarkerDisplay.Visible(MarkerMode.Selected, false) && MarkerDisplay.Visible(MarkerMode.Selected, true));
         Check(!MarkerDisplay.Visible(MarkerMode.Hidden, false) && !MarkerDisplay.Visible(MarkerMode.Hidden, true));

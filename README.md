@@ -1,4 +1,4 @@
-# NO-GPD 0.9.5
+# NO-GPD 0.9.6
 
 Local map and cockpit point markers for Nuclear Option with BepInEx 5.
 Experimental single-player point delivery. Multiplayer
@@ -23,6 +23,10 @@ use the game's map and camera APIs. In-game compatibility remains unverified.
 
 Press **Ctrl+F8** in the cockpit or expanded map to open the live preview.
 You can also bind **GPD Settings** in NO-HOTAS to open or discard it.
+For keyboard-free use, bind **GPD Menu Up**, **GPD Menu Down**,
+**GPD Menu Left**, **GPD Menu Right** and **GPD Menu Save**. These five
+buttons are read only while the panel is open. A four-way hat and a
+separate save button work if NO-HOTAS exposes the directions as buttons.
 
 | Key | Action |
 |---|---|
@@ -92,6 +96,8 @@ new points follow in placement order. Zoom in to narrow the area on the map.
 Overlapping map captions collapse to e.g. `G01 +2`. The range belongs to G01;
 the count reflects nearby captions, not the number selected. Squares stay
 at their actual locations. Check the TGT page for individual selections.
+Map and fallback captions move inside the screen at the edges. At larger
+icon sizes, grouping leaves extra vertical space for the name and range.
 The physical cockpit HUD renders selected points through the game's marker
 job and atlas using the BLD icon, with the generic target sprite as fallback.
 The legacy HUD uses the same sprite on UI images. As with unit targets, the
@@ -127,7 +133,8 @@ The FS-12 restriction has been removed. Other player aircraft, including
 helicopters, are experimental. Camera features require a compatible target
 camera and gear-up state. Previous FS-12 flights confirmed PAB-80LR,
 PAB-125 and PAB-250 impacts and PAB-250LR assignment. Chicane flights
-confirmed AGR-24 assignments. AGM-48 and AGM-68 need flight verification.
+confirmed AGR-24 assignments. The combined 0.9.2 Q-4D flight recorded
+two AGM-48 detonations. AGM-68 still needs flight verification.
 
 Additional individually launched weapons are detected by optical or laser
 seeker on the HUD projectile prefab, with launcher definitions as a fallback.
@@ -276,7 +283,8 @@ targets is allowed and compare against a release with the queue off.
 Use Roslyn from Microsoft.Net.Compilers.Toolset 4.8.0 for Unity.Collections.
 Run `.\build.ps1 -Compiler 'path\to\tasks\net472\csc.exe' -Game 'E:\SteamLibrary\steamapps\common\Nuclear Option'`
 in Windows PowerShell. The script runs list tests, compiles all four profiles,
-checks the dependency metadata, and creates archives in `dist`. It never
+checks dependency metadata and the optional HOTAS interface, and verifies
+the layout and DLL checksum of each archive in `dist`. It never
 installs them. `bin/NO-GPD.dll` is the vanilla build.
 
 For each profile, check the profile log message, FS-12 map pan and zoom,

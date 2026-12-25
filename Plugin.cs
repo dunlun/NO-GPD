@@ -9,7 +9,7 @@ using HarmonyLib;
 #if CNO
 [BepInDependency("com.cnoevil.nuclearoption.overhaul", BepInDependency.DependencyFlags.HardDependency)]
 #endif
-[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.9.5")]
+[BepInPlugin("local.no.gpd", "Ground Point Designator", "0.9.6")]
 public sealed partial class GroundPointDesignator : BaseUnityPlugin
 {
     readonly Points<GlobalPosition> points = new Points<GlobalPosition>();
@@ -33,6 +33,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
     MarkerSettings settings;
     ConfigEntry<KeyCode> settingsKey;
     System.Func<bool> settingsButton;
+    System.Func<bool> menuUp, menuDown, menuLeft, menuRight, menuSave;
     System.Func<bool> placeButton, cycleButton, removeButton, clearButton;
     public void RegisterNoHotas(System.Func<string,string,System.Func<bool>> bind)
     {
@@ -41,7 +42,12 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         removeButton = bind("GPD Remove", remove.Value.ToString());
         clearButton = bind("GPD Clear all", "Ctrl+" + remove.Value);
         visibilityButton = bind("GPD Visibility", visibilityKey.Value.ToString());
-        settingsButton = bind("GPD Settings", "Ctrl+" + settingsKey.Value);
+        settingsButton = bind("GPD Settings", settingsKey.Value == KeyCode.None ? "None" : "Ctrl+" + settingsKey.Value);
+        menuUp = bind("GPD Menu Up", "UpArrow");
+        menuDown = bind("GPD Menu Down", "DownArrow");
+        menuLeft = bind("GPD Menu Left", "LeftArrow");
+        menuRight = bind("GPD Menu Right", "RightArrow");
+        menuSave = bind("GPD Menu Save", "Enter");
     }
     static GroundPointDesignator instance;
     Harmony harmony;
@@ -793,11 +799,12 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             return true;
         }
         if (settings == null) return false;
-        if (Input.GetKeyDown(KeyCode.UpArrow)) settings.Move(-1);
-        else if (Input.GetKeyDown(KeyCode.DownArrow)) settings.Move(1);
-        else if (Input.GetKeyDown(KeyCode.LeftArrow)) settings.Adjust(-1);
-        else if (Input.GetKeyDown(KeyCode.RightArrow)) settings.Adjust(1);
-        else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) SaveSettings();
+        if (Input.GetKeyDown(KeyCode.UpArrow) || (menuUp != null && menuUp())) settings.Move(-1);
+        else if (Input.GetKeyDown(KeyCode.DownArrow) || (menuDown != null && menuDown())) settings.Move(1);
+        else if (Input.GetKeyDown(KeyCode.LeftArrow) || (menuLeft != null && menuLeft())) settings.Adjust(-1);
+        else if (Input.GetKeyDown(KeyCode.RightArrow) || (menuRight != null && menuRight())) settings.Adjust(1);
+        else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) ||
+            (menuSave != null && menuSave())) SaveSettings();
         return true;
     }
 
@@ -878,6 +885,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         groups.Clear();
         var mode = Mode(map);
         if (mode == MarkerMode.Hidden) return;
+        float size = IconSize;
         int active = points.Active;
         // Prefer the active marker, then other selected points, then map-only labels.
         for (int pass = 0; pass < (map ? 3 : 2); pass++)
@@ -888,7 +896,7 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             var screen = Project(points[i], map, cam);
             if ((!map && screen.z <= 0) || screen.x < 0 || screen.y < 0 ||
                 screen.x > Screen.width || screen.y > Screen.height) continue;
-            groups.Add(i, screen.x, screen.y, scale);
+            groups.Add(i, screen.x, screen.y, scale, size);
         }
     }
 
@@ -971,12 +979,14 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
                 if (caption == null) continue;
                 Vector3 screen = Project(points[i], false, cam);
                 if (screen.z <= 0) continue;
-                float gap = Mathf.Round((locked ? 15f : 7f)*iconScale) + 9f*scale;
-                HudLabel(used++, screen.x, screen.y+gap, caption,
+                float radius = Mathf.Round((locked ? 15f : 7f)*iconScale);
+                float x = Mathf.Clamp(screen.x, 60*scale, Screen.width-60*scale);
+                HudLabel(used++, x, MarkerDisplay.CaptionY(screen.y, Screen.height, radius, 18*scale, false), caption,
                     locked ? selected : MarkerColor, scale);
                 if (!locked) continue;
                 float distance = (points[i].ToLocalPosition()-aircraft.transform.position).magnitude;
-                HudLabel(used++, screen.x, screen.y-gap, UnitConverter.DistanceReading(distance), selected, scale);
+                HudLabel(used++, x, MarkerDisplay.CaptionY(screen.y, Screen.height, radius, 18*scale, true),
+                    UnitConverter.DistanceReading(distance), selected, scale);
             }
             if (points.Remaining > 0 && InSoloFlight() && !CombatHUD.i.HasTargets && aircraft.weaponManager)
             {
@@ -1178,7 +1188,6 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
         symbology.fontSize = Mathf.RoundToInt(14f * scale);
         symbology.alignment = TextAnchor.MiddleCenter;
         bool drawLabels = DynamicMap.mapMaximized || !labelCanvas || !labelCanvas.enabled;
-        int active = points.Active;
         bool nativeMarkers = !DynamicMap.mapMaximized && markerFrame == Time.frameCount;
         if (drawLabels) GroupCaptions(DynamicMap.mapMaximized, cam, scale);
         for (int i = 0; i < points.Count; i++)
@@ -1198,16 +1207,17 @@ public sealed partial class GroundPointDesignator : BaseUnityPlugin
             string id = groups.Label(i, points.Number(i));
             if (id == null) continue;
             MapFont(mapName);
+            float w = 120f * scale, h = 18f * scale;
+            float left = Mathf.Clamp(screen.x - w*.5f, 0, Screen.width-w);
+            float top = Screen.height - MarkerDisplay.CaptionY(screen.y, Screen.height, r, h, false) - h*.5f;
+            GUI.Label(new Rect(left,top,w,h), id, symbology);
             if (locked)
             {
-                float h = 18f * scale;
-                GUI.Label(new Rect(screen.x-60,y-r-h,120,h), id, symbology);
                 float range = (points[i].ToLocalPosition() - aircraft.transform.position).magnitude;
                 MapFont(mapRange);
-                GUI.Label(new Rect(screen.x-60,y+r,120,h), UnitConverter.DistanceReading(range), symbology);
+                float rangeTop = Screen.height - MarkerDisplay.CaptionY(screen.y, Screen.height, r, h, true) - h*.5f;
+                GUI.Label(new Rect(left,rangeTop,w,h), UnitConverter.DistanceReading(range), symbology);
             }
-            if (!locked && (DynamicMap.mapMaximized || active == i))
-                GUI.Label(new Rect(screen.x-45,y-r-18*scale,90,18*scale), id, symbology);
         }
         symbology.alignment = TextAnchor.UpperLeft;
         MapFont(null);

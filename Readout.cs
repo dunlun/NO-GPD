@@ -51,6 +51,15 @@ internal static class MarkerDisplay
     {
         return float.IsNaN(value) || float.IsInfinity(value) ? 1f : Math.Max(.5f, Math.Min(2f, value));
     }
+
+    // Coordinates use a bottom-left origin. Move captions, never the point.
+    public static float CaptionY(float y, float height, float radius, float line, bool range)
+    {
+        float gap = radius + line * .5f;
+        if (y + radius + line > height) return y - gap - (range ? line : 0);
+        if (y - radius - line < 0) return y + gap + (range ? line : 0);
+        return range ? y - gap : y + gap;
+    }
 }
 
 // Group only the captions. Hit testing and every square stay at the real point.
@@ -59,28 +68,53 @@ internal sealed class CaptionGroups
     struct Group
     {
         public float X, Y;
-        public int Index, Count;
+        public int Order, Count;
+        public int LastNumber, LastCount;
+        public string Caption;
     }
-    readonly List<Group> groups = new List<Group>();
-    public void Clear() { groups.Clear(); }
-    public void Add(int index, float x, float y, float scale)
+    // At most one caption leader fits per cell. Reuse its text across frames,
+    // and use insertion order to resolve overlaps with multiple neighbours.
+    readonly Dictionary<int,int> cells = new Dictionary<int,int>();
+    Group[] groups = new Group[16];
+    public void Clear()
     {
-        for (int i = 0; i < groups.Count; i++)
+        foreach (int i in cells.Values) groups[i].Count = 0;
+        cells.Clear();
+    }
+    static int Cell(int x, int y) { return (y << 16) | (x & 65535); }
+    public void Add(int index, float x, float y, float scale, float iconSize = 1f)
+    {
+        float width = 70 * scale;
+        float height = (64 + Math.Max(0, iconSize - 1) * 30) * scale;
+        int cx = (int)Math.Floor((double)x / width), cy = (int)Math.Floor((double)y / height);
+        int first = -1;
+        for (int row = cy-1; row <= cy+1; row++)
+        for (int col = cx-1; col <= cx+1; col++)
         {
-            Group g = groups[i];
-            if (Math.Abs(x-g.X) >= 70*scale || Math.Abs(y-g.Y) >= 64*scale) continue;
-            g.Count++;
-            groups[i] = g;
-            return;
+            int i;
+            if (!cells.TryGetValue(Cell(col,row), out i)) continue;
+            if (Math.Abs((double)x-groups[i].X) >= width || Math.Abs((double)y-groups[i].Y) >= height) continue;
+            if (first < 0 || groups[i].Order < groups[first].Order) first = i;
         }
-        groups.Add(new Group { Index=index, X=x, Y=y, Count=1 });
+        if (first >= 0) { groups[first].Count++; return; }
+        if (index >= groups.Length) Array.Resize(ref groups, Math.Max(groups.Length*2,index+1));
+        groups[index].Order = cells.Count;
+        groups[index].X = x;
+        groups[index].Y = y;
+        groups[index].Count = 1;
+        cells.Add(Cell(cx,cy), index);
     }
     public string Label(int index, int number)
     {
-        foreach (Group g in groups)
-            if (g.Index == index)
-                return "G" + number.ToString("00") + (g.Count > 1 ? " +" + (g.Count-1) : "");
-        return null;
+        if (index >= groups.Length || groups[index].Count == 0) return null;
+        ref Group g = ref groups[index];
+        if (number != g.LastNumber || g.Count != g.LastCount)
+        {
+            g.Caption = "G" + number.ToString("00") + (g.Count > 1 ? " +" + (g.Count-1) : "");
+            g.LastNumber = number;
+            g.LastCount = g.Count;
+        }
+        return g.Caption;
     }
 }
 

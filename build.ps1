@@ -162,6 +162,7 @@ try {
     }
     Write-Host 'Verified release, seeker, selection and target display metadata'
 } finally { $gameAssembly.Dispose() }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 foreach ($name in $profiles.Keys) {
     $folder = (New-Item -ItemType Directory -Force "$out\$name").FullName
     $dll = "$folder\NO-GPD.dll"
@@ -174,7 +175,19 @@ foreach ($name in $profiles.Keys) {
         $module = $assembly.MainModule
         $label = $module.GetType('Profile').Fields[0].Constant
         if ($label -ne $name) { throw "Profile mismatch: $label vs $name" }
-        $attrs = $module.GetType('GroundPointDesignator').CustomAttributes
+        $type = $module.GetType('GroundPointDesignator')
+        $attrs = $type.CustomAttributes
+        $register = $type.Methods | Where-Object Name -eq RegisterNoHotas
+        if (!$register.IsPublic -or $register.IsStatic -or
+            $register.FullName -cne 'System.Void GroundPointDesignator::RegisterNoHotas(System.Func`3<System.String,System.String,System.Func`1<System.Boolean>>)' -or
+            $module.AssemblyReferences.Name -match 'Hotas') { throw "Optional HOTAS interface changed: $name" }
+        $buttons = @($register.Body.Instructions | Where-Object {
+            $_.OpCode.Name -eq 'ldstr' -and $_.Operand -like 'GPD *'
+        } | ForEach-Object Operand)
+        $expectedButtons = 'Place','Cycle','Remove','Clear all','Visibility','Settings','Menu Up','Menu Down','Menu Left','Menu Right','Menu Save'
+        if (($buttons -join '|') -cne ('GPD ' + ($expectedButtons -join '|GPD '))) {
+            throw "Unexpected HOTAS bindings: $name"
+        }
         $plugin = $attrs | Where-Object { $_.AttributeType.Name -eq 'BepInPlugin' }
         $version = $plugin.ConstructorArguments[2].Value
         $expected = @()
@@ -192,6 +205,18 @@ foreach ($name in $profiles.Keys) {
     } finally { $assembly.Dispose() }
     $zip = "$dist\NO-GPD-$version-$name.zip"
     Compress-Archive -Path $dll -DestinationPath $zip -Force
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        if ($archive.Entries.Count -ne 1 -or $archive.Entries[0].FullName -cne 'NO-GPD.dll') {
+            throw "Unexpected package layout: $name"
+        }
+        $stream = $archive.Entries[0].Open()
+        try {
+            if ((Get-FileHash -InputStream $stream).Hash -ne (Get-FileHash $dll).Hash) {
+                throw "Packaged DLL mismatch: $name"
+            }
+        } finally { $stream.Dispose() }
+    } finally { $archive.Dispose() }
     Write-Host "Verified and packaged $zip"
 }
 Copy-Item "$out\Vanilla\NO-GPD.dll" "$out\NO-GPD.dll" -Force
